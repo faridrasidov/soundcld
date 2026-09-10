@@ -16,7 +16,7 @@ class BaseStreamItem(BaseData):
     """
     Base Stream Object
     """
-    created_at: datetime.datetime
+    created_at: Optional[datetime.datetime]
     type: str
     user: BasicUser
     uuid: str

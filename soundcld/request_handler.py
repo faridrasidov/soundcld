@@ -2,6 +2,7 @@
 Request Handler Of SoundCld
 """
 import json
+import re
 import urllib.parse
 from dataclasses import dataclass
 from typing import Optional, Dict, Generic, TypeVar, get_origin, Union, List
@@ -22,6 +23,8 @@ T = TypeVar('T')
 
 
 def _convert_dict(data, return_type: T):
+    if not data or not isinstance(data, dict):
+        return None
     union = get_origin(return_type) is Union
     data_type = ''
     union_types = {
@@ -66,8 +69,8 @@ class BaseReq(Generic[T]):
         self.resource_url = self.base + self.format_url
         self.params = kwargs
         self.params.update({
-            'client_id': self.client.data['client_id'],
-            'app_version': self.client.data['app_version'],
+            'client_id': self.client.data.get('client_id'),
+            'app_version': self.client.data.get('app_version'),
             'app_locale': 'en'
         })
 
@@ -80,11 +83,31 @@ class GetReq(BaseReq, Generic[T]):
     """
     return_type: T
 
-    def _load_href(self, url: str, param: Dict[str, Union[str, int]]) -> Dict[str, Union[str, int]]:
-        params = urllib.parse.urlencode(param, quote_via=urllib.parse.quote)
+    def _load_href(self, url: str, param: Optional[Dict[str, Union[str, int]]] = None) -> Dict[str, Union[str, int]]:
+        if param is None:
+            param = {}
+        params = urllib.parse.urlencode(param, quote_via=urllib.parse.quote) if param else None
         with requests.get(url=url, params=params, timeout=20,
                           cookies=self.client.cookies,
                           headers=self.client.headers) as req:
+            if req.status_code in [401, 403] and getattr(self.client, 'auto_id_gen', False):
+                print(f'Credentials unauthorized or expired (HTTP {req.status_code}). Renewing client_id...')
+                if self.client.generate_client_id():
+                    if param:
+                        param['client_id'] = self.client.data.get('client_id')
+                        if self.client.data.get('app_version'):
+                            param['app_version'] = self.client.data.get('app_version')
+                        params = urllib.parse.urlencode(param, quote_via=urllib.parse.quote)
+                    if 'client_id=' in url:
+                        url = re.sub(r'client_id=[a-zA-Z0-9_-]+', f'client_id={self.client.data.get("client_id")}', url)
+                    if 'app_version=' in url and self.client.data.get('app_version'):
+                        url = re.sub(r'app_version=[a-zA-Z0-9_-]+', f'app_version={self.client.data.get("app_version")}', url)
+                    with requests.get(url=url, params=params, timeout=20,
+                                      cookies=self.client.cookies,
+                                      headers=self.client.headers) as retry_req:
+                        if retry_req.status_code in [200, 201]:
+                            return retry_req.json()
+                        req = retry_req
             if req.status_code not in [200, 201]:
                 print(f'Something Went Wrong. Error {req.status_code}')
                 return {}
@@ -108,12 +131,20 @@ class ListGetReq(GetReq, Generic[T]):
         self._call_params(**kwargs)
         resources = []
         data = self._load_href(self.resource_url, param=self.params)
-        if 'collection' not in data:
-            for resource in data:
-                resources.append(_convert_dict(resource, self.return_type))
-        else:
+        if not data or not isinstance(data, (dict, list)):
+            return resources
+        if isinstance(data, dict) and 'collection' in data:
             for ids in data['collection']:
                 resources.append(ids)
+        elif isinstance(data, list):
+            for resource in data:
+                item = _convert_dict(resource, self.return_type)
+                if item is not None:
+                    resources.append(item)
+        elif isinstance(data, dict):
+            item = _convert_dict(data, self.return_type)
+            if item is not None:
+                resources.append(item)
         return resources
 
 
@@ -127,11 +158,17 @@ class CollectionGetReq(GetReq, Generic[T]):
     def __call__(self, **kwargs):
         self._call_params(**kwargs)
         data = self._load_href(self.resource_url, self.params)
+        if not data or not isinstance(data, dict):
+            return
         while 'collection' in data.keys() and data['collection']:
             for result in data['collection']:
-                yield _convert_dict(result, self.return_type)
+                item = _convert_dict(result, self.return_type)
+                if item is not None:
+                    yield item
             if 'next_href' in data.keys() and data['next_href'] is not None:
-                data = self._load_href(data['next_href'], param=self.params)
+                data = self._load_href(data['next_href'], param={})
+                if not data or not isinstance(data, dict):
+                    break
             else:
                 break
 

@@ -67,7 +67,7 @@ class User(BasicUser):
     User With Full Information
     """
     comments_count: Optional[int]
-    created_at: datetime
+    created_at: Optional[datetime]
     creator_subscriptions: Tuple[CreatorSubscription, ...]
     creator_subscription: CreatorSubscription
     description: Optional[str]

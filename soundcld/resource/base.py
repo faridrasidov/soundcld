@@ -15,7 +15,7 @@ class BaseData:
     Base Data Object
     """
     dacite_config = Config(
-        type_hooks={datetime: dateutil.parser.isoparse},
+        type_hooks={datetime: lambda d: dateutil.parser.isoparse(d) if d else None},
         cast=[tuple]
     )
 
@@ -76,16 +76,16 @@ class BaseItem(BaseData):
     Base Item Is Common Datas
     """
     artwork_url: Optional[str]
-    created_at: datetime
+    created_at: Optional[datetime]
     description: Optional[str]
-    display_date: datetime
+    display_date: Optional[datetime]
     duration: int
     embeddable_by: Optional[str]
     genre: Optional[str]
     id: int
     kind: str
     label_name: Optional[str]
-    last_modified: datetime
+    last_modified: Optional[datetime]
     licence: Optional[str]
     likes_count: Optional[int]
     permalink: str

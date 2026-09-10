@@ -4,31 +4,34 @@ Api Handler Of SoundCld
 import json
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
-from typing import List, Union, Iterator
 
 import requests
-from requests import HTTPError
 
 from soundcld.request_handler import (
+    CollectionGetReq,
+    DeleteReq,
     GetReq,
     ListGetReq,
-    CollectionGetReq,
+    PostReq,
     PutReq,
-    DeleteReq,
-    PostReq
 )
 from soundcld.resource import (
-    SearchItem, Like, RepostItem, StreamItem,
-    Comment, BasicComment,
-    Conversation,
-    Message,
     BasicAlbumPlaylist,
+    BasicComment,
     BasicTrack,
+    Comment,
+    Conversation,
+    Like,
+    Message,
+    RepostItem,
+    SearchItem,
+    StreamItem,
     User,
-    WebProfile
+    WebProfile,
 )
 
 scriptDirectory = os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +56,7 @@ class BaseSound:
     SoundCloud Core Class
     """
     auth: bool = False
-    auto_id_gen: bool = False
+    auto_id_gen: bool = True
 
     my_account_id: int = None
     cookies: dict = None
@@ -67,9 +70,10 @@ class BaseSound:
             self.__get_cookies()
             oauth_key = self.cookies['oauth_token']
         self.__get_headers(oauth_key=oauth_key)
-        if not self.data['client_id']:
-            self.generate_client_id()
-        while not self.is_client_id_valid() and self.auto_id_gen:
+        if self.auto_id_gen:
+            if not self.data.get('client_id') or not self.is_client_id_valid():
+                self.generate_client_id()
+        elif not self.data.get('client_id'):
             self.generate_client_id()
         self.__set_conf_last()
 
@@ -152,7 +156,7 @@ class BaseSound:
     def _get_track(self, req: str) -> BasicTrack:
         return GetReq[BasicTrack](self, req, BasicTrack)()
 
-    def _get_track_list(self, req: str, **param) -> List[BasicTrack]:
+    def _get_track_list(self, req: str, **param) -> list[BasicTrack]:
         return ListGetReq[BasicTrack](self, req, BasicTrack)(**param)
 
     def _get_tracks(self, req: str, **param) -> Iterator[BasicTrack]:
@@ -171,7 +175,8 @@ class BaseSound:
         return GetReq[SearchItem](self, '/resolve', SearchItem)(url=resolve_link)
 
     def _get_searches(self, req: str, **param) -> Iterator[SearchItem]:
-        param['user_id'] = self.data['user_id']
+        if self.data.get('user_id'):
+            param['user_id'] = self.data['user_id']
         return CollectionGetReq[SearchItem](self, req, SearchItem)(**param)
 
     def _get_reposts(self, req: str, **param) -> Iterator[StreamItem]:
@@ -186,22 +191,22 @@ class BaseSound:
     def _get_basic_comments(self, req: str, **param) -> Iterator[BasicComment]:
         return CollectionGetReq[BasicComment](self, req, BasicComment)(**param)
 
-    def _get_id_list(self, req: str, **param) -> List:
+    def _get_id_list(self, req: str, **param) -> list:
         if self.is_logged_in():
             return ListGetReq[int](self, req, int)(**param)
         return ['Not Logged in']
 
-    def _get_conversations(self, req: str, **param) -> Union[Iterator[Conversation], List[str]]:
+    def _get_conversations(self, req: str, **param) -> Iterator[Conversation] | list[str]:
         if self.is_logged_in():
             return CollectionGetReq[Conversation](self, req, Conversation)(**param)
         return ['Not Logged in']
 
-    def _get_conversation_messages(self, req: str, **param) -> Union[Iterator[Message], List[str]]:
+    def _get_conversation_messages(self, req: str, **param) -> Iterator[Message] | list[str]:
         if self.is_logged_in():
             return CollectionGetReq[Message](self, req, Message)(**param)
         return ['Not Logged in']
 
-    def _get_web_profile_list(self, req: str) -> List[WebProfile]:
+    def _get_web_profile_list(self, req: str) -> list[WebProfile]:
         return ListGetReq[WebProfile](self, req, WebProfile)()
 
     @update_cookies_after
@@ -222,59 +227,90 @@ class BaseSound:
             return DeleteReq(self, req)(**payload)
         return False
 
-    def generate_client_id(self) -> None:
+    def generate_client_id(self) -> bool:
         """
         Gets Client ID, App Version And User ID
         """
-        req = requests.get('https://soundcloud.com/', timeout=20)
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.5'
+        }
+        try:
+            req = requests.get('https://soundcloud.com/', headers=headers, timeout=20)
+            req.raise_for_status()
+        except Exception as err:
+            print(f'Failed to fetch soundcloud.com: {err}')
+            return False
 
-        app_version = re.search(r'window\.__sc_version="\s*(\d+)"', req.text, re.DOTALL)
-        user_id = re.search(r'window\.__sc_hydration\s*=\s*(\[\{.*?}]);', req.text, re.DOTALL)
-        client_id = re.compile(r'client_id:\"([^\"]+)\"')
-        asset_file = re.compile(r'src=\"(https:.{2}a-v2\.sndcdn\.com/assets/[^.]+\.js)\"')
-
-        req.raise_for_status()
-        matches = asset_file.findall(req.text)
-
+        app_version = re.search(r'window\.__sc_version\s*=\s*["\'](\d+)["\']', req.text)
+        if not app_version:
+            app_version = re.search(r'"app_version"\s*:\s*["\']([^"\']+)["\']', req.text)
         if app_version:
-            app_version = app_version.group(1)
-            self.data['app_version'] = app_version
+            self.data['app_version'] = app_version.group(1)
         else:
             print('app_version not found')
 
-        if user_id:
-            user_id = user_id.group(1)
-            user_id = json.loads(user_id)
-            self.data['user_id'] = user_id[0]['data']
-        else:
-            print('user_id not found')
+        found_client_id = None
+        hydration_match = re.search(r'window\.__sc_hydration\s*=\s*(\[.+?\]);</script>', req.text)
+        if hydration_match:
+            try:
+                hydration_data = json.loads(hydration_match.group(1))
+                for item in hydration_data:
+                    hydratable = item.get('hydratable')
+                    item_data = item.get('data')
+                    if hydratable == 'apiClient' and isinstance(item_data, dict):
+                        found_client_id = item_data.get('id') or item_data.get('client_id')
+                    elif hydratable in ('user', 'userId', 'account') and isinstance(item_data, (int, str)):
+                        self.data['user_id'] = item_data
+            except Exception as err:
+                print(f'Error parsing hydration data: {err}')
 
-        if not matches:
-            return
-        url = matches[-1]
-        r = requests.get(url, timeout=20)
-        r.raise_for_status()
-        client_id = client_id.search(r.text)
-        if not client_id:
-            return
-        self.data['client_id'] = client_id.group(1)
+        if not found_client_id:
+            m = re.search(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']', req.text)
+            if m:
+                found_client_id = m.group(1)
+
+        if not found_client_id:
+            asset_file = re.compile(r'src=["\'](https://a-v2\.sndcdn\.com/assets/[^"\']+\.js)["\']')
+            matches = asset_file.findall(req.text)
+            for script_url in reversed(matches):
+                try:
+                    r = requests.get(script_url, headers=headers, timeout=10)
+                    if r.status_code == 200:
+                        m = re.search(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']', r.text)
+                        if m:
+                            found_client_id = m.group(1)
+                            break
+                except Exception:
+                    continue
+
+        if not found_client_id:
+            print('client_id not found')
+            return False
+
+        self.data['client_id'] = found_client_id
         if self.is_client_id_valid():
             self.__set_conf_last()
+            return True
+        else:
+            print('Generated client_id is not valid')
+            return False
 
     def is_client_id_valid(self) -> bool:
         """
         Checks Is Client ID valid
         """
+        client_id = self.data.get('client_id')
+        if not client_id:
+            return False
         try:
-            link = '/tracks/1727047206'
-            resp = GetReq[BasicTrack](self, link, BasicTrack)()
-            if not resp:
-                return False
-            return True
-        except HTTPError as err:
-            if err.response.status_code == 401:
-                return False
-            raise
+            link = 'https://api-v2.soundcloud.com/tracks/1727047206'
+            resp = requests.get(link, params={'client_id': client_id},
+                                headers=self.headers, timeout=10)
+            return resp.status_code == 200
+        except Exception:
+            return False
 
     def is_logged_in(self) -> bool:
         """

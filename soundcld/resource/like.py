@@ -3,6 +3,7 @@ Like Object
 """
 import datetime
 from dataclasses import dataclass
+from typing import Optional
 
 from soundcld.resource.base import BaseData
 from soundcld.resource.playlist_album import AlbumPlaylistNoTracks
@@ -14,7 +15,7 @@ class BaseLike(BaseData):
     """
     Base Like Object
     """
-    created_at: datetime.datetime
+    created_at: Optional[datetime.datetime]
     kind: str
 
 
