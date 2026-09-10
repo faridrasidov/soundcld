@@ -19,6 +19,7 @@
 - [Usage](#usage)
 - [Specifications](#specifications)
 - [Authentication](#authentication)
+- [Changelog](#changelog)
 - [License](#license)
 
 
@@ -90,6 +91,11 @@ named cookies.json. You will also need to change your "client_id" in data.json f
   "app_version": "<app_version>"
 }
 ```
+
+<a name="changelog"></a>
+## Changelog
+See [CHANGELOG.md](CHANGELOG.md) for details on changes and version history.
+
 
 <a name="license"></a>
 ## License

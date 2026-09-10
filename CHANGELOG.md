@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Automatic mid-flight credential renewal and request retry on HTTP 401/403 responses in `RequestHandler`.
+- Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.
+- Automated tests in `tests/test_credentials_renewal.py` for startup credential renewal and mid-flight 401 recovery.
+- Standard comprehensive `.gitignore` template for Python development, builds, tests, IDEs, and local credential files.
+
+### Changed
+- Defaulted `auto_id_gen` to `True` in `BaseSound` so expired credentials in `data.json` are automatically validated and renewed on client startup.
+- Changed `is_client_id_valid()` to perform a lightweight HTTP status check instead of triggering full resource deserialization.
+- Guarded `_convert_dict()` in request handler to return `None` on empty or invalid payloads instead of raising dataclass parsing exceptions.
+- Updated `created_at`, `display_date`, and `last_modified` fields in `BaseItem`, `User`, `Comment`, `Like`, and `StreamRepost` models to be `Optional[datetime]`.
+- Updated dacite datetime type hook to safely handle `None` values returned by the SoundCloud API.
+
+### Fixed
+- Fixed `MissingValueError: missing value for field "created_at"` occurring when API requests return HTTP 401/403 on expired credentials.
+- Fixed `ParserError` when SoundCloud API returns `null` for user or resource `created_at` fields.
+- Fixed `generate_client_id()` failing to locate client IDs due to SoundCloud frontend bundle changes.
+
+## [1.0.0] - 2024-10-12
+
+### Added
+- Core `SoundCloud` API wrapper supporting internal V2 API endpoints without requiring an official API key.
+- Request handling architecture (`GetReq`, `PutReq`, `PostReq`, `DeleteReq`, `ComplexReq`).
+- Resource models powered by dataclasses and `dacite` (`Track`, `User`, `PlaylistAlbum`, `Comment`, `Like`, `StreamRepost`, `Visual`, `WebProfile`, `Conversation`, `Message`).
+- Cookie-based authentication support via `cookies.json`.
+- Playlist CRUD operations: create, delete, update info, add tracks, remove tracks.
+- Profile info modification endpoints.
+- User likes, reposts, comments, web profiles, and conversation endpoints.
+- Local credential caching in `data.json` to reduce initial request overhead.
+- Search endpoints for tracks, users, albums, playlists, and all resources.
+- Automated test suite using `pytest` and GitHub Actions CI workflow.
