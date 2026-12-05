@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve omitted profile and playlist fields, send explicit empty text, and handle playlist and release type changes consistently.
 - Return `False` on failed or incomplete playlist lookups, report missing track IDs before removing anything, and serialize edits to the same playlist within each process.
 
+### Packaging and tests
+
+- Include the offline pytest configuration, fixtures, and tox configuration in the source archive, and exclude local credential files.
+- Run credential-free GitHub Actions checks on `dev` and `master` with Python 3.8 through 3.12.
+
 ### Added
 - Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.
 - Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.
@@ -40,8 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Defaulted `auto_id_gen` to `True` in `BaseSound` so expired credentials in `data.json` are automatically validated and renewed on client startup.
-- Changed `is_client_id_valid()` to perform a lightweight HTTP status check instead of triggering full resource deserialization.
-- Guarded `_convert_dict()` in request handler to return `None` on empty or invalid payloads instead of raising dataclass parsing exceptions.
+- Validate the anonymous search response when checking a cached client ID.
+- Report invalid resource shapes through `strict_reads` and skip invalid entries with default reads.
 - Updated `created_at`, `display_date`, and `last_modified` fields in `BaseItem`, `User`, `Comment`, `Like`, and `StreamRepost` models to be `Optional[datetime]`.
 - Updated dacite datetime type hook to safely handle `None` values returned by the SoundCloud API.
 

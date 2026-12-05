@@ -2,3 +2,6 @@ include soundcld/headers.json
 include README.md
 include CHANGELOG.md
 include LICENCE.txt
+include pytest.ini tox.ini
+recursive-include tests *.py
+exclude soundcld/data.json soundcld/cookies.json
