@@ -59,7 +59,12 @@ def test_get_tracks_sends_ids_and_builds_track_objects(http, response, track_pay
     http.assert_called_once()
     request = urlsplit(http.call_args.args[0].url)
     assert request.path == "/tracks"
-    assert parse_qs(request.query)["ids"] == ["701,702"]
+    assert parse_qs(request.query) == {
+        "ids": ["701,702"],
+        "client_id": ["test-client"],
+        "app_version": ["100"],
+        "app_locale": ["en"],
+    }
 
 
 def test_reading_account_likes_uses_the_configured_session(account, http, response):

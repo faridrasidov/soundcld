@@ -48,7 +48,7 @@ def test_expired_credentials_auto_renewal(offline_state, http, response, track_p
 def test_mid_flight_credential_recovery(http, response, track_payload, status):
     http.side_effect = [
         response(payload={"collection": []}),
-        response(status),
+        response(status, payload={"errors": [{"error_message": "Invalid client_id"}]}),
         response(html=HOMEPAGE),
         response(payload={"collection": []}),
         response(payload=track_payload),
@@ -66,6 +66,76 @@ def test_mid_flight_credential_recovery(http, response, track_payload, status):
     assert parse_qs(original.query)["client_id"] == ["test-client"]
     assert parse_qs(retry.query)["client_id"] == ["renewed-client"]
     assert parse_qs(retry.query)["app_version"] == ["200"]
+
+
+def test_ambiguous_account_denial_leaves_the_confirmed_client_id_alone(account, http, response):
+    account.auto_id_gen = True
+    http.side_effect = [
+        response(403, payload={"message": "Invalid OAuth token for client ID"}),
+        response(payload={"collection": []}),
+    ]
+
+    assert account.get_track(701) is None
+    assert account.data["client_id"] == "test-client"
+
+    original, probe = (call.args[0] for call in http.call_args_list)
+    assert original.headers["Authorization"] == "OAuth test-oauth-42"
+    assert "Authorization" not in probe.headers
+    assert urlsplit(probe.url).path == "/search/tracks"
+
+
+def test_inconclusive_startup_probe_does_not_trigger_discovery(offline_state, http, response):
+    http.side_effect = [response(503)]
+    previous = (offline_state / "data.json").read_bytes()
+
+    client = SoundCloud()
+
+    assert client.data == json.loads(previous)
+    assert (offline_state / "data.json").read_bytes() == previous
+    http.assert_called_once()
+
+
+def test_paged_request_retries_with_fresh_credentials_and_the_same_cursor(http, response, user_payload):
+    cursor = "next%2Bpage%20one"
+    http.side_effect = [
+        response(payload={
+            "collection": [],
+            "next_href": f"?cursor={cursor}&client_id=test-client&app_version=100",
+        }),
+        response(401),
+        response(401),
+        response(html=HOMEPAGE),
+        response(payload={"collection": []}),
+        response(payload={"collection": [user_payload]}),
+    ]
+    client = SoundCloud(auto_id_gen=False)
+    client.auto_id_gen = True
+
+    assert [item.id for item in client.get_search_all("artist")] == [42]
+
+    assert http.call_count == 6
+    rejected = urlsplit(http.call_args_list[1].args[0].url)
+    probe = urlsplit(http.call_args_list[2].args[0].url)
+    retry = urlsplit(http.call_args_list[-1].args[0].url)
+    assert probe.path == "/search/tracks"
+    assert retry.path == rejected.path == "/search"
+    assert f"cursor={cursor}" in retry.query
+    assert parse_qs(retry.query) == {
+        "cursor": ["next+page one"], "client_id": ["renewed-client"], "app_version": ["200"],
+    }
+
+
+def test_a_rejected_retry_does_not_attempt_another_renewal(http, response):
+    expired = {"error": "expired_client_id"}
+    http.side_effect = [
+        response(401, payload=expired), response(html=HOMEPAGE),
+        response(payload={"collection": []}), response(401, payload=expired),
+    ]
+    client = SoundCloud(auto_id_gen=False)
+    client.auto_id_gen = True
+
+    assert client.get_track(701) is None
+    assert http.call_count == 4
 
 
 def test_rejected_candidate_keeps_the_previous_configuration(offline_state, http, response):

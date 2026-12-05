@@ -19,6 +19,7 @@
 - [Usage](#usage)
 - [Specifications](#specifications)
 - [Authentication](#authentication)
+- [Reads and pagination](#reads-and-pagination)
 - [Testing](#testing)
 - [Changelog](#changelog)
 - [License](#license)
@@ -93,6 +94,14 @@ The client saves the following keys to `data.json` after validating a discovered
 `auto_id_gen=False` reuses a saved ID and still allows discovery when the cache is empty. Set `allow_id_discovery=False` to skip client ID validation and discovery at startup and disable automatic renewal during requests. Ordinary API calls still use the network.
 
 With an unavailable session, account writes return `False`, owner streams and tracks return empty iterators, and ID and conversation methods retain their `['Not Logged in']` result.
+
+## Reads and pagination
+
+Search and other collection methods return lazy iterators. They follow continuation links on the HTTPS SoundCloud API, including when a page has zero items. In these methods, `limit` is the requested page size. Account ID methods return lists and stop at `limit` total IDs.
+
+Pass `strict_reads=True` to raise a `SoundCloudReadError` for failed data requests, malformed responses, or invalid continuations. Import it from `soundcld.errors`. The module also exposes `SoundCloudHTTPError` with `status_code`, `SoundCloudTransportError`, `SoundCloudResponseError`, and `SoundCloudPaginationError`. Iterator errors are raised when you consume the affected page or item.
+
+By default, unsuccessful HTTP reads retain the `None` or empty result behavior, invalid entries are skipped, and transport or JSON decoding exceptions still propagate from `requests`. Account login checks keep the return values described in [Authentication](#authentication).
 
 ## Testing
 

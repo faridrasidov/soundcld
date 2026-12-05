@@ -13,8 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate discovered client IDs before replacing the cached configuration. `allow_id_discovery=False` disables bootstrap and automatic renewal.
 - Keep login validation in memory for up to 60 seconds per session, guard account calls, and redact session data from diagnostics.
 
+### Reads and pagination
+
+- Normalize bare and wrapped API collections, enforce resource types, and follow safe continuation links while retaining lazy iteration.
+- Add `strict_reads=True` for structured HTTP, transport, response, and pagination errors.
+- Limit eager account ID reads to the requested count and confirm client ID rejection before renewing on an ambiguous 401 or 403.
+- Encode tag paths, omit missing query values, and let Requests advertise supported compression formats.
+
 ### Added
-- Automatic mid-flight credential renewal and request retry on HTTP 401/403 responses in `RequestHandler`.
+- Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.
 - Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.
 - Automated tests in `tests/test_credentials_renewal.py` for startup credential renewal and mid-flight 401 recovery.
 - Standard comprehensive `.gitignore` template for Python development, builds, tests, IDEs, and local credential files.

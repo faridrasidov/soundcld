@@ -3,8 +3,9 @@ SoundCld Is Soundcloud-v2 api handler
 """
 from datetime import datetime
 from typing import List, Union
+from urllib.parse import quote
 
-import soundcld.resource
+from . import resource
 from .api_handler import BaseSound
 
 
@@ -227,8 +228,7 @@ class SoundCloud(BaseSound):
         """
         link = '/tracks'
         param = {
-            'ids': ','.join([str(its) for its in track_ids]),
-            '%5Bobject%20Object%5D': ''
+            'ids': ','.join(str(track_id) for track_id in track_ids),
         }
         return self._get_track_list(link, **param)
 
@@ -279,7 +279,7 @@ class SoundCloud(BaseSound):
         """
         Get Recent Tracks With Tag Word
         """
-        link = f'/recent-tracks/{tag}'
+        link = '/recent-tracks/' + quote(tag, safe='')
         return self._get_tracks(link)
 
     def get_playlist(self, playlist_id: int):
@@ -369,7 +369,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.Track, resource.BasicTrack], **param)
 
     def get_search_users(
             self,
@@ -392,7 +392,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.User, resource.BasicUser], **param)
 
     def get_search_albums(
             self,
@@ -415,7 +415,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.AlbumPlaylist, resource.BasicAlbumPlaylist], **param)
 
     def get_search_playlists(
             self,
@@ -438,7 +438,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.AlbumPlaylist, resource.BasicAlbumPlaylist], **param)
 
     def get_web_profiles(self, user_id: int):
         """

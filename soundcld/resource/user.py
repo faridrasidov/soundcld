@@ -46,7 +46,7 @@ class BasicUser(BaseData):
     full_name: Optional[str]
     id: int
     kind: str
-    last_modified: datetime
+    last_modified: Optional[datetime]
     last_name: Optional[str]
     permalink: str
     permalink_url: str

@@ -22,11 +22,13 @@ from soundcld.request_handler import (
     ListGetReq,
     PostReq,
     PutReq,
+    client_id_rejected,
 )
 from soundcld.resource import (
     BasicAlbumPlaylist,
     BasicComment,
     BasicTrack,
+    BasicUser,
     Comment,
     Conversation,
     Like,
@@ -77,6 +79,7 @@ class BaseSound:
     headers: Optional[dict] = field(default=None, repr=False)
     config_dir: Optional[Union[str, Path]] = None
     allow_id_discovery: bool = True
+    strict_reads: bool = False
 
     def __post_init__(self) -> None:
         selected_dir = self.config_dir or os.environ.get('SOUNDCLD_CONFIG_DIR')
@@ -89,10 +92,12 @@ class BaseSound:
         self._load_client_data()
         self._load_cookies()
         self._load_headers()
-        if self.allow_id_discovery and (
-            not self.data['client_id'] or (self.auto_id_gen and not self.is_client_id_valid())
-        ):
-            self.generate_client_id()
+        if self.allow_id_discovery:
+            client_id = self.data['client_id']
+            if not client_id or (
+                self.auto_id_gen and self._probe_client_id(client_id, self.data['app_version']) is False
+            ):
+                self.generate_client_id()
 
     def _read_config(self, path: Path, legacy_path: str) -> Optional[dict]:
         data = read_json(path)
@@ -179,8 +184,8 @@ class BaseSound:
     def _get_user(self, req: str) -> User:
         return GetReq[User](self, req, User)()
 
-    def _get_users(self, req: str, **param) -> Iterator[User]:
-        return CollectionGetReq[User](self, req, User)(**param)
+    def _get_users(self, req: str, **param) -> Iterator[Union[User, BasicUser]]:
+        return CollectionGetReq(self, req, Union[User, BasicUser])(**param)
 
     def _get_track(self, req: str) -> BasicTrack:
         return GetReq[BasicTrack](self, req, BasicTrack)()
@@ -203,16 +208,16 @@ class BaseSound:
     def _get_resolve(self, resolve_link: str):
         return GetReq[SearchItem](self, '/resolve', SearchItem)(url=resolve_link)
 
-    def _get_searches(self, req: str, **param) -> Iterator[SearchItem]:
+    def _get_searches(self, req: str, return_type=SearchItem, **param) -> Iterator[SearchItem]:
         if self.data.get('user_id'):
             param['user_id'] = self.data['user_id']
-        return CollectionGetReq[SearchItem](self, req, SearchItem)(**param)
+        return CollectionGetReq(self, req, return_type)(**param)
 
-    def _get_reposts(self, req: str, **param) -> Iterator[StreamItem]:
-        return CollectionGetReq[StreamItem](self, req, StreamItem)(**param)
-
-    def _get_streams(self, req: str, **param) -> Iterator[RepostItem]:
+    def _get_reposts(self, req: str, **param) -> Iterator[RepostItem]:
         return CollectionGetReq[RepostItem](self, req, RepostItem)(**param)
+
+    def _get_streams(self, req: str, **param) -> Iterator[StreamItem]:
+        return CollectionGetReq[StreamItem](self, req, StreamItem)(**param)
 
     def _get_comments(self, req: str, **param) -> Iterator[Comment]:
         return CollectionGetReq[Comment](self, req, Comment)(**param)
@@ -338,8 +343,12 @@ class BaseSound:
         return self._validate_client_id(self.data.get('client_id'), self.data.get('app_version'))
 
     def _validate_client_id(self, client_id: Optional[str], app_version: Optional[Union[str, int]]) -> bool:
+        return self._probe_client_id(client_id, app_version) is True
+
+    def _probe_client_id(self, client_id: Optional[str], app_version: Optional[Union[str, int]]) -> Optional[bool]:
+        """Return None when the anonymous check cannot establish a verdict."""
         if not client_id:
-            return False
+            return None
         params = {
             'client_id': client_id, 'app_locale': 'en',
             'q': 'soundcloud', 'limit': 1, 'linked_partitioning': 1,
@@ -351,12 +360,16 @@ class BaseSound:
                 f'{BaseReq.base}/search/tracks', params=params,
                 headers=self._public_headers, timeout=10, allow_redirects=False,
             ) as response:
-                if response.status_code != 200:
+                if response.status_code == 401 or client_id_rejected(response):
                     return False
+                if response.status_code != 200:
+                    return None
                 result = response.json()
-                return isinstance(result, dict) and isinstance(result.get('collection'), list)
+                if isinstance(result, dict) and isinstance(result.get('collection'), list):
+                    return True
         except (requests.RequestException, ValueError):
-            return False
+            pass
+        return None
 
     def is_logged_in(self) -> bool:
         """Validate this account session and cache successful checks briefly."""
