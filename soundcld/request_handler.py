@@ -2,6 +2,7 @@
 Request Handler Of SoundCld
 """
 import json
+import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from soundcld.resource import (
 )
 
 T = TypeVar('T')
+logger = logging.getLogger(__name__)
 
 
 def _convert_dict(data, return_type: T):
@@ -49,9 +51,9 @@ def _convert_dict(data, return_type: T):
                         pass
         else:
             return return_type.from_dict(data)
-        raise ValueError(f"Could not convert {data} to type {return_type}")
+        raise ValueError('No matching SoundCloud resource model')
     except Exception as err:
-        print(err)
+        logger.warning('Could not decode SoundCloud response as %s (%s)', return_type, type(err).__name__)
         return None
 
 
@@ -90,7 +92,10 @@ class GetReq(BaseReq, Generic[T]):
         with requests.get(url=url, params=params, timeout=20,
                           cookies=self.client.cookies,
                           headers=self.client.headers) as req:
-            if req.status_code in [401, 403] and getattr(self.client, 'auto_id_gen', False):
+            if (
+                req.status_code in (401, 403) and getattr(self.client, 'auto_id_gen', False)
+                and getattr(self.client, 'allow_id_discovery', True)
+            ):
                 print(f'Credentials unauthorized or expired (HTTP {req.status_code}). Renewing client_id...')
                 if self.client.generate_client_id():
                     if param:
@@ -201,7 +206,7 @@ class ComplexReq:
                       f'Error {req.status_code}')
                 return {'status': 'err'}
             else:
-                print(f'option : {req.status_code} : {req.text}')
+                logger.debug('SoundCloud OPTIONS returned HTTP %s', req.status_code)
             req.raise_for_status()
 
     @staticmethod
@@ -246,7 +251,7 @@ class PutReq(BaseReq, ComplexReq):
         if not f'{req.status_code}'.startswith('2'):
             print(f'Something Went Wrong. Error {req.status_code}')
             return {'status': 'err'}
-        print(f'putting : {req.status_code} : {req.text}')
+        logger.debug('SoundCloud PUT returned HTTP %s', req.status_code)
         req.raise_for_status()
         return {'status': 'ok'}
 
@@ -289,7 +294,7 @@ class DeleteReq(BaseReq, ComplexReq):
         if not f'{req.status_code}'.startswith('2'):
             print(f'Something Went Wrong. Error {req.status_code}')
             return {'status': 'err'}
-        print(f'deleting : {req.status_code} : {req.text}')
+        logger.debug('SoundCloud DELETE returned HTTP %s', req.status_code)
         req.raise_for_status()
         return {'status': 'ok'}
 
@@ -332,7 +337,7 @@ class PostReq(BaseReq, ComplexReq):
         if not f'{req.status_code}'.startswith('2'):
             print(f'Something Went Wrong. Error {req.status_code}')
             return {'status': 'err'}
-        print(f'posting : {req.status_code} : {req.text}')
+        logger.debug('SoundCloud POST returned HTTP %s', req.status_code)
         req.raise_for_status()
         return {'status': 'ok'}
 

@@ -59,22 +59,14 @@ for item in search:
 - **7 Put Api Requests Has Been Handled. (All Of Them Require Auth)**
 - **1 Post Api Requests Has Been Handled. (All Of Them Require Auth)**
 - **2 Delete Api Requests Has Been Handled. (All Of Them Require Auth)**
-- **Last Valid Generated ID's Automatically Added To 'data.json' File To improve Api Speed.**
+- The client caches validated client IDs in `data.json`.
 
 
 <a name="authentication"></a>
 ## Authentication
-**Notes about `auth`:**
 
-**Some methods require authentication. If you want to use them, you should get the values 
-written at the bottom from your cookies and put them in file which is in package folder ("soundcloud") 
-named cookies.json. You will also need to change your "client_id" in data.json file in that folder.**
+Use `SoundCloud(auth=True)` for account methods. Put the four values from your signed-in SoundCloud session in `cookies.json` in the configuration directory.
 
-**Save Them Into:**
-
-**`package_root/soundcld/`**
-
-**cookies.json:**
 ```json
 {
   "moe_uuid": "<moe_uuid>",
@@ -84,7 +76,12 @@ named cookies.json. You will also need to change your "client_id" in data.json f
 }
 ```
 
-**data.json (this file automatically generates when you get instance):**
+The default directory is `%LOCALAPPDATA%/soundcld` on Windows and `$XDG_CONFIG_HOME/soundcld` on other platforms, with `~/.config/soundcld` as the fallback. Set `SOUNDCLD_CONFIG_DIR` or pass `config_dir=` to select a directory. The constructor argument takes precedence.
+
+With the default directory, the client can also read existing configuration from the installed `soundcld/` folder when the corresponding new file is missing. New client IDs and cookie updates are saved to the user directory. A custom directory is isolated from those package files.
+
+The client saves the following keys to `data.json` after validating a discovered ID.
+
 ```json
 {
   "user_id": "<user_id>",
@@ -92,6 +89,10 @@ named cookies.json. You will also need to change your "client_id" in data.json f
   "app_version": "<app_version>"
 }
 ```
+
+`auto_id_gen=False` reuses a saved ID and still allows discovery when the cache is empty. Set `allow_id_discovery=False` to skip client ID validation and discovery at startup and disable automatic renewal during requests. Ordinary API calls still use the network.
+
+With an unavailable session, account writes return `False`, owner streams and tracks return empty iterators, and ID and conversation methods retain their `['Not Logged in']` result.
 
 ## Testing
 

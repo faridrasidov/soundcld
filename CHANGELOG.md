@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Authentication and credentials
+
+- Store new credentials in a configurable user directory and read legacy package files as a fallback.
+- Validate discovered client IDs before replacing the cached configuration. `allow_id_discovery=False` disables bootstrap and automatic renewal.
+- Keep login validation in memory for up to 60 seconds per session, guard account calls, and redact session data from diagnostics.
+
 ### Added
 - Automatic mid-flight credential renewal and request retry on HTTP 401/403 responses in `RequestHandler`.
 - Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.

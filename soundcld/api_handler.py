@@ -2,16 +2,20 @@
 Api Handler Of SoundCld
 """
 import json
+import logging
 import os
 import re
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
 from functools import wraps
-from typing import Iterator, List, Union
+from pathlib import Path
+from time import monotonic
+from typing import Iterator, List, Optional, Union
 
 import requests
 
+from soundcld._credential_store import cookie_file_lock, default_config_dir, read_json, write_json
 from soundcld.request_handler import (
+    BaseReq,
     CollectionGetReq,
     DeleteReq,
     GetReq,
@@ -34,17 +38,27 @@ from soundcld.resource import (
     WebProfile,
 )
 
+logger = logging.getLogger(__name__)
 scriptDirectory = os.path.dirname(os.path.abspath(__file__))
 confDirectory = scriptDirectory + '/data.json'
 cookieDirectory = scriptDirectory + '/cookies.json'
 headerDirectory = scriptDirectory + '/headers.json'
+COOKIE_KEYS = ('moe_uuid', 'oauth_token', 'sc_anonymous_id', 'datadome')
+LOGIN_CACHE_SECONDS = 60
+CLIENT_ID_PATTERN = re.compile(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']')
+ASSET_PATTERN = re.compile(r'src=["\'](https://a-v2\.sndcdn\.com/assets/[^"\']+\.js)["\']')
 
 
 def update_cookies_after(func):
     @wraps(func)
     def wrapper(self, *args, **kwargs):
+        previous = (self.cookies or {}).get('datadome')
         result = func(self, *args, **kwargs)
-        self._update_cookies()
+        if (
+            (self.cookies or {}).get('datadome') != previous
+            and self._cookie_account_id(self.cookies or {})
+        ):
+            self._update_cookies(previous)
         return result
 
     return wrapper
@@ -58,94 +72,109 @@ class BaseSound:
     auth: bool = False
     auto_id_gen: bool = True
 
-    my_account_id: int = None
-    cookies: dict = None
-    headers: dict = None
+    my_account_id: Optional[Union[int, str]] = None
+    cookies: Optional[dict] = field(default=None, repr=False)
+    headers: Optional[dict] = field(default=None, repr=False)
+    config_dir: Optional[Union[str, Path]] = None
+    allow_id_discovery: bool = True
 
     def __post_init__(self) -> None:
-        self.data = {}
-        oauth_key = ''
-        self.__get_conf_last()
-        if self.auth:
-            self.__get_cookies()
-            oauth_key = self.cookies['oauth_token']
-        self.__get_headers(oauth_key=oauth_key)
-        if self.auto_id_gen:
-            if not self.data.get('client_id') or not self.is_client_id_valid():
-                self.generate_client_id()
-        elif not self.data.get('client_id'):
+        selected_dir = self.config_dir or os.environ.get('SOUNDCLD_CONFIG_DIR')
+        self._use_legacy_files = not selected_dir
+        self.config_dir = Path(selected_dir).expanduser() if selected_dir else default_config_dir()
+        self._data_path = self.config_dir / 'data.json'
+        self._cookie_path = self.config_dir / 'cookies.json'
+        self._validated_session = None
+        self._login_valid_until = 0.0
+        self._load_client_data()
+        self._load_cookies()
+        self._load_headers()
+        if self.allow_id_discovery and (
+            not self.data['client_id'] or (self.auto_id_gen and not self.is_client_id_valid())
+        ):
             self.generate_client_id()
-        self.__set_conf_last()
 
-    def __get_conf_last(self) -> None:
-        if os.path.exists(confDirectory):
-            with open(confDirectory, 'r', encoding='utf-8') as file:
-                config = json.load(file)
-            self.data['user_id'] = config['user_id']
-            self.data['client_id'] = config['client_id']
-            self.data['app_version'] = config['app_version']
-        else:
-            dump_json = {
-                'user_id': None,
-                'client_id': None,
-                'app_version': None
-            }
-            with open(confDirectory, 'w', encoding='utf-8') as file:
-                json.dump(dump_json, file, indent=4)
-            self.__get_conf_last()
-            print('There Is No Data File')
+    def _read_config(self, path: Path, legacy_path: str) -> Optional[dict]:
+        data = read_json(path)
+        if data is None and self._use_legacy_files:
+            return read_json(Path(legacy_path))
+        return data
 
-    def __set_conf_last(self) -> None:
-        config = {
-            'user_id': self.data['user_id'],
-            'client_id': self.data['client_id'],
-            'app_version': self.data['app_version'],
+    def _load_client_data(self) -> None:
+        saved = self._read_config(self._data_path, confDirectory) or {}
+        client_id = saved.get('client_id')
+        version = saved.get('app_version')
+        user_id = saved.get('user_id')
+        self.data = {
+            'client_id': client_id if isinstance(client_id, str) and client_id.strip() else None,
+            'app_version': version if type(version) in (str, int) else None,
+            'user_id': user_id if type(user_id) in (str, int) else None,
         }
-        with open(confDirectory, 'w', encoding='utf-8') as file:
-            json.dump(config, file, indent=4)
 
-    def _update_cookies(self):
-        cookie = {
-            'moe_uuid': self.cookies['moe_uuid'],
-            'oauth_token': self.cookies['oauth_token'],
-            'sc_anonymous_id': self.cookies['sc_anonymous_id'],
-            'datadome': self.cookies['datadome']
-        }
-        with open(cookieDirectory, 'w', encoding='utf-8') as file:
-            json.dump(cookie, file, indent=4)
+    @staticmethod
+    def _cookie_account_id(cookies: dict) -> Optional[str]:
+        for key in COOKIE_KEYS:
+            value = cookies.get(key)
+            if not isinstance(value, str) or not value.strip() or not value.isascii() or not value.isprintable():
+                return None
+        token_parts = cookies['oauth_token'].split('-', 3)
+        if len(token_parts) > 2 and token_parts[2].isascii() and token_parts[2].isdigit():
+            return token_parts[2]
+        return None
 
-    def __get_cookies(self) -> None:
-        if os.path.exists(cookieDirectory):
-            with open(cookieDirectory, 'r', encoding='utf-8') as file:
-                self.cookies = json.load(file)
-            if self.cookies['oauth_token']:
-                temp = self.cookies['oauth_token'].split('-')
-                self.my_account_id = temp[2]
-        else:
-            dump_json = {
-                'moe_uuid': None,
-                'oauth_token': None,
-                'sc_anonymous_id': None
+    def _load_cookies(self) -> None:
+        self._cookies_from_disk = self.cookies is None
+        self.my_account_id = None
+        if not self.auth:
+            self.cookies = None
+            return
+
+        cookies = self.cookies
+        if self._cookies_from_disk:
+            cookies = self._read_config(self._cookie_path, cookieDirectory)
+        if cookies is None:
+            try:
+                with cookie_file_lock(self._cookie_path):
+                    cookies = self._read_config(self._cookie_path, cookieDirectory)
+                    if cookies is None:
+                        cookies = dict.fromkeys(COOKIE_KEYS)
+                        write_json(self._cookie_path, cookies)
+            except OSError:
+                logger.warning('Could not create SoundCld cookies.json')
+
+        self.my_account_id = self._cookie_account_id(cookies) if isinstance(cookies, dict) else None
+        self.cookies = None
+        if self.my_account_id:
+            self.cookies = {
+                key: value for key, value in cookies.items()
+                if isinstance(value, str) and value.isascii() and value.isprintable()
             }
-            with open(cookieDirectory, 'w', encoding='utf-8') as file:
-                json.dump(dump_json, file, indent=4)
-            self.__get_cookies()
-            print('There Is No Data In Cookies File')
-
-    def __get_headers(self, oauth_key: str) -> None:
-        if os.path.exists(headerDirectory):
-            to_add = ''
-            if self.auth and oauth_key:
-                elem = 'auth'
-                to_add = f'OAuth {oauth_key}'
-            else:
-                elem = 'non_auth'
-            with open(headerDirectory, 'r', encoding='utf-8') as file:
-                self.headers = json.load(file)[elem]
-            if self.auth:
-                self.headers['Authorization'] = to_add
         else:
-            print('There Is No Headers File')
+            logger.warning('SoundCld account session is missing or incomplete')
+
+    def _load_headers(self) -> None:
+        templates = read_json(Path(headerDirectory)) or {}
+        self._public_headers = templates.get('non_auth', {})
+        if self.cookies:
+            self.headers = dict(templates.get('auth', {}))
+            self.headers['Authorization'] = f"OAuth {self.cookies['oauth_token']}"
+        else:
+            self.headers = self._public_headers.copy()
+
+    def _update_cookies(self, previous_datadome: str) -> None:
+        if not self._cookies_from_disk:
+            return
+        try:
+            with cookie_file_lock(self._cookie_path):
+                saved = self._read_config(self._cookie_path, cookieDirectory) or {}
+                if (
+                    saved.get('oauth_token') == self.cookies['oauth_token']
+                    and saved.get('datadome') == previous_datadome
+                ):
+                    saved['datadome'] = self.cookies['datadome']
+                    write_json(self._cookie_path, saved)
+        except OSError:
+            logger.warning('Could not save an updated SoundCld cookie')
 
     def _get_user(self, req: str) -> User:
         return GetReq[User](self, req, User)()
@@ -198,12 +227,14 @@ class BaseSound:
 
     def _get_conversations(self, req: str, **param) -> Union[Iterator[Conversation], List[str]]:
         if self.is_logged_in():
-            return CollectionGetReq[Conversation](self, req, Conversation)(**param)
+            path = f'/users/{self.my_account_id}/conversations{req}'
+            return CollectionGetReq[Conversation](self, path, Conversation)(**param)
         return ['Not Logged in']
 
     def _get_conversation_messages(self, req: str, **param) -> Union[Iterator[Message], List[str]]:
         if self.is_logged_in():
-            return CollectionGetReq[Message](self, req, Message)(**param)
+            path = f'/users/{self.my_account_id}/conversations{req}'
+            return CollectionGetReq[Message](self, path, Message)(**param)
         return ['Not Logged in']
 
     def _get_web_profile_list(self, req: str) -> List[WebProfile]:
@@ -228,136 +259,150 @@ class BaseSound:
         return False
 
     def generate_client_id(self) -> bool:
-        """
-        Gets Client ID, App Version And User ID
-        """
+        """Discover and validate a replacement client configuration."""
+        if not self.allow_id_discovery:
+            return False
+
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.5'
         }
         try:
-            req = requests.get('https://soundcloud.com/', headers=headers, timeout=20)
-            req.raise_for_status()
-        except Exception as err:
-            print(f'Failed to fetch soundcloud.com: {err}')
+            with requests.get('https://soundcloud.com/', headers=headers, timeout=20) as response:
+                response.raise_for_status()
+                homepage = response.text
+        except requests.RequestException:
+            logger.warning('Could not fetch the SoundCloud homepage for client ID discovery')
             return False
 
-        app_version = re.search(r'window\.__sc_version\s*=\s*["\'](\d+)["\']', req.text)
+        app_version = re.search(r'window\.__sc_version\s*=\s*["\'](\d+)["\']', homepage)
         if not app_version:
-            app_version = re.search(r'"app_version"\s*:\s*["\']([^"\']+)["\']', req.text)
-        if app_version:
-            self.data['app_version'] = app_version.group(1)
-        else:
-            print('app_version not found')
+            app_version = re.search(r'"app_version"\s*:\s*["\']([^"\']+)["\']', homepage)
+        version = app_version.group(1) if app_version else self.data['app_version']
 
-        found_client_id = None
-        hydration_match = re.search(r'window\.__sc_hydration\s*=\s*(\[.+?\]);</script>', req.text)
+        hydrated_ids = []
+        user_id = self.data['user_id']
+        hydration_match = re.search(
+            r'window\.__sc_hydration\s*=\s*(\[.*?\])\s*;\s*</script>', homepage, re.DOTALL
+        )
         if hydration_match:
             try:
                 hydration_data = json.loads(hydration_match.group(1))
-                for item in hydration_data:
-                    hydratable = item.get('hydratable')
-                    item_data = item.get('data')
-                    if hydratable == 'apiClient' and isinstance(item_data, dict):
-                        found_client_id = item_data.get('id') or item_data.get('client_id')
-                    elif hydratable in ('user', 'userId', 'account') and isinstance(item_data, (int, str)):
-                        self.data['user_id'] = item_data
-            except Exception as err:
-                print(f'Error parsing hydration data: {err}')
-
-        if not found_client_id:
-            m = re.search(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']', req.text)
-            if m:
-                found_client_id = m.group(1)
-
-        if not found_client_id:
-            asset_file = re.compile(r'src=["\'](https://a-v2\.sndcdn\.com/assets/[^"\']+\.js)["\']')
-            matches = asset_file.findall(req.text)
-            for script_url in reversed(matches):
-                try:
-                    r = requests.get(script_url, headers=headers, timeout=10)
-                    if r.status_code == 200:
-                        m = re.search(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']', r.text)
-                        if m:
-                            found_client_id = m.group(1)
-                            break
-                except Exception:
+            except ValueError:
+                hydration_data = []
+                logger.warning('Could not parse SoundCloud homepage configuration')
+            for item in hydration_data:
+                if not isinstance(item, dict):
                     continue
+                hydratable = item.get('hydratable')
+                item_data = item.get('data')
+                if hydratable == 'apiClient' and isinstance(item_data, dict):
+                    candidate = item_data.get('id') or item_data.get('client_id')
+                    if isinstance(candidate, str) and candidate.strip():
+                        hydrated_ids.append(candidate)
+                elif hydratable in ('user', 'userId', 'account') and type(item_data) in (str, int):
+                    user_id = item_data
 
-        if not found_client_id:
-            print('client_id not found')
-            return False
+        tested_ids = set()
+        for client_id in self._client_id_candidates(homepage, hydrated_ids, headers):
+            if client_id in tested_ids:
+                continue
+            tested_ids.add(client_id)
+            if self._validate_client_id(client_id, version):
+                settings = {'client_id': client_id, 'app_version': version, 'user_id': user_id}
+                self.data.update(settings)
+                try:
+                    write_json(self._data_path, settings)
+                except OSError:
+                    logger.warning('Could not save the validated SoundCld client configuration')
+                return True
 
-        self.data['client_id'] = found_client_id
-        if self.is_client_id_valid():
-            self.__set_conf_last()
-            return True
-        else:
-            print('Generated client_id is not valid')
-            return False
+        logger.warning('Could not discover a valid SoundCloud client ID')
+        return False
+
+    @staticmethod
+    def _client_id_candidates(homepage: str, hydrated_ids: List[str], headers: dict) -> Iterator[str]:
+        yield from hydrated_ids
+        yield from CLIENT_ID_PATTERN.findall(homepage)
+        for script_url in dict.fromkeys(reversed(ASSET_PATTERN.findall(homepage))):
+            try:
+                with requests.get(script_url, headers=headers, timeout=10) as response:
+                    bundle_ids = CLIENT_ID_PATTERN.findall(response.text) if response.status_code == 200 else []
+            except requests.RequestException:
+                continue
+            yield from bundle_ids
 
     def is_client_id_valid(self) -> bool:
-        """
-        Checks Is Client ID valid
-        """
-        client_id = self.data.get('client_id')
+        """Check the client ID independently of the signed-in account."""
+        return self._validate_client_id(self.data.get('client_id'), self.data.get('app_version'))
+
+    def _validate_client_id(self, client_id: Optional[str], app_version: Optional[Union[str, int]]) -> bool:
         if not client_id:
             return False
+        params = {
+            'client_id': client_id, 'app_locale': 'en',
+            'q': 'soundcloud', 'limit': 1, 'linked_partitioning': 1,
+        }
+        if app_version is not None:
+            params['app_version'] = app_version
         try:
-            link = 'https://api-v2.soundcloud.com/tracks/1727047206'
-            resp = requests.get(link, params={'client_id': client_id},
-                                headers=self.headers, timeout=10)
-            return resp.status_code == 200
-        except Exception:
+            with requests.get(
+                f'{BaseReq.base}/search/tracks', params=params,
+                headers=self._public_headers, timeout=10, allow_redirects=False,
+            ) as response:
+                if response.status_code != 200:
+                    return False
+                result = response.json()
+                return isinstance(result, dict) and isinstance(result.get('collection'), list)
+        except (requests.RequestException, ValueError):
             return False
 
     def is_logged_in(self) -> bool:
-        """
-        Checks Do You Logged In Your Account
-        {Do You Added Your Credentials To cookies.json}
-        """
-        if self.cookies:
-            if all(self.cookies.values()):
-                if os.path.exists(confDirectory):
-                    time_diff = self.__valid_time_diff()
-                    if 0 < time_diff < 60:
-                        self.__save_validate_time()
-                        return True
-                link = f'https://api-v2.soundcloud.com/users/{self.my_account_id}/conversations'
-                param = {
-                    'limit': 10,
-                    'offset': 0,
-                    'linked_partitioning': 1
-                }
-                req = requests.get(link, params=param,
-                                   cookies=self.cookies,
-                                   headers=self.headers,
-                                   timeout=20)
-                if req.status_code == 200:
-                    self.__save_validate_time()
+        """Validate this account session and cache successful checks briefly."""
+        cookies = (self.cookies or {}).copy()
+        account_id = self._cookie_account_id(cookies)
+        if (
+            not self.auth or not account_id or account_id != str(self.my_account_id)
+            or self.headers.get('Authorization') != f"OAuth {cookies['oauth_token']}"
+        ):
+            self._validated_session = None
+            return False
+
+        session = (account_id, *(cookies[key] for key in COOKIE_KEYS))
+        if self._validated_session == session and monotonic() < self._login_valid_until:
+            return True
+
+        self._validated_session = None
+        if not self._probe_account(account_id, cookies):
+            return False
+        self._validated_session = session
+        self._login_valid_until = monotonic() + LOGIN_CACHE_SECONDS
+        return True
+
+    def _probe_account(self, account_id: str, cookies: dict) -> bool:
+        params = {'app_locale': 'en'}
+        for key in ('client_id', 'app_version'):
+            if self.data.get(key) is not None:
+                params[key] = self.data[key]
+        try:
+            with requests.get(
+                f'{BaseReq.base}/users/{account_id}/conversations',
+                params=dict(params, limit=10, offset=0, linked_partitioning=1),
+                cookies=cookies, headers=self.headers, timeout=10, allow_redirects=False,
+            ) as response:
+                if response.status_code == 200:
                     return True
-        return False
+                if response.status_code not in (403, 404, 405):
+                    return False
 
-    def __save_validate_time(self):
-        json_dict = {
-            'user_id': self.data['user_id'],
-            'client_id': self.data['client_id'],
-            'app_version': self.data['app_version'],
-            'last_validate': datetime.now().isoformat()
-        }
-        with open(confDirectory, 'w', encoding='utf-8') as file:
-            json.dump(json_dict, file, indent=4)
-
-    @staticmethod
-    def __valid_time_diff() -> float:
-        with open(confDirectory, 'r', encoding='utf-8') as file:
-            loaded_json = json.load(file)
-            if 'last_validate' in loaded_json.keys():
-                try:
-                    saved_time = datetime.fromisoformat(loaded_json['last_validate'])
-                except ValueError:
-                    return -1
-            else:
-                return -1
-        return (datetime.now() - saved_time).total_seconds()
+            with requests.get(
+                f'{BaseReq.base}/me', params=params, cookies=cookies,
+                headers=self.headers, timeout=10, allow_redirects=False,
+            ) as response:
+                if response.status_code != 200:
+                    return False
+                profile = response.json()
+                return isinstance(profile, dict) and str(profile.get('id')) == account_id
+        except (requests.RequestException, ValueError):
+            return False

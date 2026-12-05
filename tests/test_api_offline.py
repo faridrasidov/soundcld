@@ -1,24 +1,8 @@
 import json
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
-
 from soundcld import SoundCloud
 from soundcld.resource import BasicTrack, BasicUser
-
-
-@pytest.fixture
-def account(offline_state):
-    (offline_state / "cookies.json").write_text(
-        json.dumps({
-            "moe_uuid": "test-moe",
-            "oauth_token": "test-oauth-42",
-            "sc_anonymous_id": "test-anonymous",
-            "datadome": "test-datadome",
-        }),
-        encoding="utf-8",
-    )
-    return SoundCloud(auth=True, auto_id_gen=False)
 
 
 def test_search_loads_typed_results_lazily(http, response, user_payload, track_payload):

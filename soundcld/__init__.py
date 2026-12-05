@@ -444,7 +444,9 @@ class SoundCloud(BaseSound):
         """
         Get User's WebProfiles Users By User ID
         """
-        if not user_id and self.is_logged_in():
+        if not user_id:
+            if not self.is_logged_in():
+                return []
             user_id = self.my_account_id
         link = f'/users/soundcloud:users:{user_id}/web-profiles'
         return self._get_web_profile_list(link)
@@ -453,6 +455,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Tracks
         """
+        if not self.is_logged_in():
+            return iter(())
         return self.get_user_tracks(self.my_account_id, representation='owner')
 
     def get_user_followings_not_followed_by_me(
@@ -466,6 +470,8 @@ class SoundCloud(BaseSound):
         Get User's Following Users,
         Which Not Followed By Me {Logged-In User}
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/users/{user_id}/followings/not_followed_by/{self.my_account_id}'
         param = {
             'limit': limit,
@@ -485,6 +491,8 @@ class SoundCloud(BaseSound):
         Get User's Follower Users,
         Which Followed By Me {Logged-In User}
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/users/{user_id}/followers/followed_by/{self.my_account_id}'
         param = {
             'limit': limit,
@@ -503,7 +511,7 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Conversation Messages By User ID
         """
-        link = f'/users/{self.my_account_id}/conversations/{user_id}/messages'
+        link = f'/{user_id}/messages'
         param = {
             'limit': limit,
             'offset': offset,
@@ -520,13 +528,12 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Conversations Thumb {Last Message}
         """
-        link = f'/users/{self.my_account_id}/conversations'
         param = {
             'limit': limit,
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_conversations(link, **param)
+        return self._get_conversations('', **param)
 
     def get_my_unread_conversations(
             self,
@@ -538,19 +545,20 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Unread Conversations
         """
-        link = f'/users/{self.my_account_id}/conversations/unread'
         param = {
             'force': force,
             'limit': limit,
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_conversations(link, **param)
+        return self._get_conversations('/unread', **param)
 
     def get_my_streams(self, limit: int = 24):
         """
         Get My {Logged-In User} Streams/Reposts By User ID
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/stream/users/{self.my_account_id}'
         param = {
             'offset': '',
@@ -562,6 +570,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Reposts
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/stream/users/{self.my_account_id}/reposts'
         param = {
             'offset': '',
@@ -638,6 +648,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Followings IDs.
         """
+        if not self.is_logged_in():
+            return ['Not Logged in']
         link = f'/users/{self.my_account_id}/followings/ids'
         param = {
             'limit': limit,
@@ -658,8 +670,12 @@ class SoundCloud(BaseSound):
         """
         Changes My {Logged-In User} Information.
         """
+        if not self.is_logged_in():
+            return False
         link = '/me'
         last_info = self.get_user(self.my_account_id)
+        if last_info is None:
+            return False
         payload = {
             'city': city,
             'country_code': country_code,
@@ -678,6 +694,8 @@ class SoundCloud(BaseSound):
         """
         Likes The Track by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._put_payload(link)
 
@@ -685,6 +703,8 @@ class SoundCloud(BaseSound):
         """
         Likes The Playlist or Album by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/playlist_likes/{playlist_id}'
         return self._put_payload(link)
 
@@ -692,6 +712,8 @@ class SoundCloud(BaseSound):
         """
         Dislikes The Track by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._delete_payload(link)
 
@@ -699,6 +721,8 @@ class SoundCloud(BaseSound):
         """
         Dislikes The Playlist or Album by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/playlist_likes/{playlist_id}'
         return self._delete_payload(link)
 
@@ -741,6 +765,8 @@ class SoundCloud(BaseSound):
         """
         Adds Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/playlists/{playlist_id}'
         temp_playlist = self.get_playlist(playlist_id)
         temp_tracks = []
@@ -765,6 +791,8 @@ class SoundCloud(BaseSound):
         """
         Removes Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/playlists/{playlist_id}'
         temp_playlist = self.get_playlist(playlist_id)
         temp_tracks = []
@@ -805,6 +833,8 @@ class SoundCloud(BaseSound):
         :param tag: Tag or Tags Of Playlist
         :param permalink: The Link Name Of Playlist
         """
+        if not self.is_logged_in():
+            return False
         link = f'/playlists/{playlist_id}'
         playlist_temp_data = self.get_playlist(playlist_id)
         payload = {

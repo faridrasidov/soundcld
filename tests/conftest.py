@@ -5,7 +5,7 @@ import pytest
 from requests import Response
 from requests.adapters import HTTPAdapter
 
-from soundcld import api_handler
+from soundcld import SoundCloud
 
 
 def reject_http(request, **kwargs):
@@ -22,8 +22,7 @@ def offline_state(request, monkeypatch, tmp_path):
         json.dumps({"user_id": None, "client_id": "test-client", "app_version": "100"}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(api_handler, "confDirectory", str(data_file))
-    monkeypatch.setattr(api_handler, "cookieDirectory", str(tmp_path / "cookies.json"))
+    monkeypatch.setenv("SOUNDCLD_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(HTTPAdapter, "send", Mock(side_effect=reject_http))
     return tmp_path
 
@@ -46,6 +45,22 @@ def response():
         return result
 
     return build
+
+
+@pytest.fixture
+def session_cookies():
+    return {
+        "moe_uuid": "test-moe",
+        "oauth_token": "test-oauth-42",
+        "sc_anonymous_id": "test-anonymous",
+        "datadome": "test-datadome",
+    }
+
+
+@pytest.fixture
+def account(offline_state, session_cookies):
+    (offline_state / "cookies.json").write_text(json.dumps(session_cookies), encoding="utf-8")
+    return SoundCloud(auth=True, auto_id_gen=False)
 
 
 @pytest.fixture
