@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Return booleans for HTTP outcomes and raise `SoundCloudCookieSaveError` if an accepted write's updated cookie cannot be saved.
 - Preserve complete DataDome cookie values and keep write headers separate from read headers.
 
+### Profiles and playlists
+
+- Accept a flat list of track IDs for playlist creation and put visibility inside the playlist object.
+- Preserve omitted profile and playlist fields, send explicit empty text, and handle playlist and release type changes consistently.
+- Return `False` on failed or incomplete playlist lookups, report missing track IDs before removing anything, and serialize edits to the same playlist within each process.
+
 ### Added
 - Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.
 - Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.

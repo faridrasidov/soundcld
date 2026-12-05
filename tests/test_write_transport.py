@@ -8,11 +8,12 @@ from soundcld import api_handler
 from soundcld.errors import SoundCloudCookieSaveError
 
 
+@pytest.mark.parametrize("description", ["Café set & notes", ""])
 def test_profile_write_keeps_fields_in_json_and_preserves_read_headers(
-    account, http, response, user_payload, track_payload
+    account, http, response, user_payload, track_payload, description
 ):
     profile = dict(
-        user_payload, description="Old profile", creator_subscriptions=[],
+        user_payload, description="Old profile", city="Baku", creator_subscriptions=[],
         creator_subscription={"product": {"id": "fixture"}}, followings_count=0,
         groups_count=0, playlist_count=0, track_count=0,
     )
@@ -21,7 +22,7 @@ def test_profile_write_keeps_fields_in_json_and_preserves_read_headers(
     ]
     original_headers = account.headers.copy()
 
-    assert account.change_my_profile_info(description="Café set & notes") is True
+    assert account.change_my_profile_info(description=description) is True
     assert account.get_track(701).id == 701
 
     _, _, options, mutation, next_read = (call.args[0] for call in http.call_args_list)
@@ -37,24 +38,19 @@ def test_profile_write_keeps_fields_in_json_and_preserves_read_headers(
         "client_id": ["test-client"], "app_version": ["100"], "app_locale": ["en"],
     }
     assert int(mutation.headers["Content-Length"]) == len(mutation.body)
-    assert json.loads(mutation.body)["description"] == "Café set & notes"
+    payload = json.loads(mutation.body)
+    assert payload["description"] == description
+    assert payload["city"] == "Baku"
     assert "Content-Length" not in next_read.headers
     assert "x-datadome-clientid" not in next_read.headers
     assert account.headers == original_headers
 
 
-def test_playlist_metadata_stays_in_the_playlist_json_envelope(account, http, response, user_payload):
-    playlist = {
-        "id": 80, "kind": "playlist", "title": "Old playlist", "permalink": "playlist",
-        "permalink_url": "https://soundcloud.com/test-artist/sets/playlist",
-        "duration": 1000, "public": False, "sharing": "private", "secret_token": "fixture-private",
-        "uri": "https://api.soundcloud.com/playlists/80", "user_id": 42, "user": user_payload,
-        "managed_by_feeds": False, "set_type": "", "is_album": False, "track_count": 1,
-        "tracks": [{"id": 701, "kind": "track", "monetization_model": "NOT_APPLICABLE", "policy": "ALLOW"}],
-    }
+def test_playlist_metadata_stays_in_the_playlist_json_envelope(account, http, response, playlist_payload):
+    playlist = playlist_payload(public=False, sharing="private", secret_token="fixture-private")
     http.side_effect = [response(), response(payload=playlist), response(204), response()]
 
-    assert account.edit_playlist_info(80, title="Updated playlist") is True
+    assert account.edit_playlist_info(80, title="Updated playlist", description="") is True
 
     request = http.call_args.args[0]
     assert request.method == "PUT"
@@ -65,6 +61,8 @@ def test_playlist_metadata_stays_in_the_playlist_json_envelope(account, http, re
     payload = json.loads(request.body)
     assert set(payload) == {"playlist"}
     assert payload["playlist"]["title"] == "Updated playlist"
+    assert payload["playlist"]["description"] == ""
+    assert payload["playlist"]["genre"] == "Electronic"
     assert payload["playlist"]["secret_token"] == "fixture-private"
     assert payload["playlist"]["tracks"] == [701]
     assert payload["playlist"]["last_modified"].endswith("Z")

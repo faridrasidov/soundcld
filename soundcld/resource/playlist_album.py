@@ -16,7 +16,7 @@ class BaseAlbumPlaylist(BaseItem):
     Playlist/Album With Base Info
     """
     managed_by_feeds: bool
-    set_type: str
+    set_type: Optional[str]
     is_album: bool
     published_at: Optional[datetime]
     track_count: int
@@ -46,7 +46,7 @@ class AlbumPlaylistNoTracks(BaseItem):
     """
     managed_by_feeds: bool
     track_count: int
-    set_type: str
+    set_type: Optional[str]
     is_album: bool
     published_at: Optional[datetime]
     user: BasicUser

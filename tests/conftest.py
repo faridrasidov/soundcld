@@ -106,3 +106,36 @@ def track_payload(user_payload):
         "track_authorization": "test-track-authorization",
         "waveform_url": "https://example.invalid/waveform.json",
     }
+
+
+@pytest.fixture
+def playlist_payload(user_payload):
+    def build(track_ids=(701,), **overrides):
+        return {
+            "id": 80,
+            "kind": "playlist",
+            "title": "Old playlist",
+            "description": "Old description",
+            "genre": "Electronic",
+            "tag_list": "old-tag",
+            "permalink": "playlist",
+            "permalink_url": "https://soundcloud.com/test-artist/sets/playlist",
+            "duration": 1000,
+            "public": True,
+            "sharing": "public",
+            "uri": "https://api.soundcloud.com/playlists/80",
+            "user_id": user_payload["id"],
+            "user": user_payload,
+            "managed_by_feeds": False,
+            "set_type": None,
+            "is_album": False,
+            "release_date": None,
+            "track_count": len(track_ids),
+            "tracks": [
+                {"id": track_id, "kind": "track", "monetization_model": "NOT_APPLICABLE", "policy": "ALLOW"}
+                for track_id in track_ids
+            ],
+            **overrides,
+        }
+
+    return build

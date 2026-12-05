@@ -110,6 +110,14 @@ Profile, like, and playlist writes return `True` on an HTTP success. They return
 
 Transport exceptions from Requests still propagate. A write is attempted once, and write redirects are declined. If SoundCloud accepts a write and the updated cookie cannot be saved locally, the method raises `SoundCloudCookieSaveError` from `soundcld.errors`. The updated cookie remains in memory, and the write has already been accepted.
 
+### Profile and playlist edits
+
+Leave a text argument at `None` to keep its value, or pass `""` to send an explicit clear. For a regular playlist, `release_date=""` clears the date. Switching to an album, compilation, single, or EP uses the supplied `YYYY-MM-DD` date or the date already on the playlist. Switching to a regular playlist works without a release date.
+
+`create_playlist` accepts a single track ID or a list of IDs, and sends the chosen visibility inside the `playlist` object. Track additions and removals preserve order and duplicate occurrences. A removal takes one occurrence per requested ID and raises `ValueError` with the missing IDs if the complete batch cannot be applied.
+
+An incomplete playlist track list returns `False`. Failed lookups also return `False` with the default read behavior, and `strict_reads=True` exposes lookup errors as usual. Edits to the same playlist are serialized across SoundCld clients within one process. A change from another process or from the SoundCloud site between the read and PUT can still be overwritten. Support for server-side conditional playlist writes remains unverified.
+
 ## Testing
 
 Install the test dependencies and run the offline suite.
