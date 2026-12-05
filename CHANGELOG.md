@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limit eager account ID reads to the requested count and confirm client ID rejection before renewing on an ambiguous 401 or 403.
 - Encode tag paths, omit missing query values, and let Requests advertise supported compression formats.
 
+### Writes
+
+- Share the `OPTIONS` and JSON transport across PUT, POST, and DELETE. Stop on a rejected preflight and keep mutation fields out of query strings.
+- Return booleans for HTTP outcomes and raise `SoundCloudCookieSaveError` if an accepted write's updated cookie cannot be saved.
+- Preserve complete DataDome cookie values and keep write headers separate from read headers.
+
 ### Added
 - Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.
 - Robust `client_id` extraction in `ApiHandler` supporting `window.__sc_hydration` `apiClient` payloads with fallback to HTML pattern matching and full asset bundle inspection.

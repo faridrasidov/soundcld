@@ -82,7 +82,7 @@ def test_reading_account_likes_uses_the_configured_session(account, http, respon
 def test_create_playlist_sends_write_after_options(account, http, response):
     http.side_effect = [response(), response(204), response(201)]
 
-    account.create_playlist("Test Playlist", 701)
+    assert account.create_playlist("Test Playlist", 701) is True
 
     _, options, create = (call.args[0] for call in http.call_args_list)
     assert (options.method, create.method) == ("OPTIONS", "POST")

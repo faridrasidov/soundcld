@@ -1,7 +1,7 @@
 """
 SoundCld Is Soundcloud-v2 api handler
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Union
 from urllib.parse import quote
 
@@ -666,7 +666,7 @@ class SoundCloud(BaseSound):
             description: str = None,
             first_name: str = None,
             last_name: str = None
-    ):
+    ) -> bool:
         """
         Changes My {Logged-In User} Information.
         """
@@ -690,7 +690,7 @@ class SoundCloud(BaseSound):
                 payload[item] = last_info[item]
         return self._put_payload(link, **payload)
 
-    def like_track(self, track_id: int):
+    def like_track(self, track_id: int) -> bool:
         """
         Likes The Track by Me {Logged-In User}.
         """
@@ -699,7 +699,7 @@ class SoundCloud(BaseSound):
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._put_payload(link)
 
-    def like_playlist(self, playlist_id: int):
+    def like_playlist(self, playlist_id: int) -> bool:
         """
         Likes The Playlist or Album by Me {Logged-In User}.
         """
@@ -708,7 +708,7 @@ class SoundCloud(BaseSound):
         link = f'/users/{self.my_account_id}/playlist_likes/{playlist_id}'
         return self._put_payload(link)
 
-    def dislike_track(self, track_id: int):
+    def dislike_track(self, track_id: int) -> bool:
         """
         Dislikes The Track by Me {Logged-In User}.
         """
@@ -717,7 +717,7 @@ class SoundCloud(BaseSound):
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._delete_payload(link)
 
-    def dislike_playlist(self, playlist_id: int):
+    def dislike_playlist(self, playlist_id: int) -> bool:
         """
         Dislikes The Playlist or Album by Me {Logged-In User}.
         """
@@ -731,7 +731,7 @@ class SoundCloud(BaseSound):
             playlist_name: str,
             trak_id: Union[int, List[int]],
             is_public: bool = True
-    ):
+    ) -> bool:
         """
         Creates The Playlist by Me {Logged-In User}.
         """
@@ -750,7 +750,7 @@ class SoundCloud(BaseSound):
             payload['sharing'] = 'private'
         return self._post_payload(link, **payload)
 
-    def delete_playlist(self, playlist_id: int):
+    def delete_playlist(self, playlist_id: int) -> bool:
         """
         Removes The Playlist by Me {Logged-In User}.
         """
@@ -761,7 +761,7 @@ class SoundCloud(BaseSound):
             self,
             playlist_id: int,
             track_id: Union[int, List[int]]
-    ):
+    ) -> bool:
         """
         Adds Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
         """
@@ -787,7 +787,7 @@ class SoundCloud(BaseSound):
             self,
             playlist_id: int,
             track_id: Union[int, List[int]]
-    ):
+    ) -> bool:
         """
         Removes Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
         """
@@ -820,7 +820,7 @@ class SoundCloud(BaseSound):
             genre: str = None,
             tag: str = None,
             permalink: str = None
-    ):
+    ) -> bool:
         """
         Changes The Playlist Info by Me {Logged-In User}.
 
@@ -859,7 +859,7 @@ class SoundCloud(BaseSound):
                 elif item == 'kind':
                     if not (temp_dict['release_date'] or payload['release_date']):
                         print('release_date not added')
-                        return
+                        return False
                     if value != 'playlist':
                         temp_dict['set_type'] = value
                     else:
@@ -867,9 +867,8 @@ class SoundCloud(BaseSound):
         some_arr = []
         for item in playlist_temp_data.tracks:
             some_arr.append(item.id)
-        now = datetime.utcnow()
-        temp_dict['last_modified'] = f'{now.isoformat().split(".")[0]}Z'
+        temp_dict['last_modified'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         temp_dict['tracks'] = some_arr
         temp_dict['_resource_id'] = playlist_id
         temp_dict['_resource_type'] = playlist_temp_data.kind
-        return self._put_payload(link, **temp_dict)
+        return self._put_payload(link, playlist=temp_dict)

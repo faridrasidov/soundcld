@@ -15,18 +15,20 @@ def default_config_dir() -> Path:
     return (Path(base) if base else Path.home() / ".config") / "soundcld"
 
 
-def read_json(path: Path) -> Optional[dict]:
+def read_json(path: Path, *, strict: bool = False) -> Optional[dict]:
     try:
         with path.open(encoding="utf-8") as file:
             data = json.load(file)
-        if isinstance(data, dict):
-            return data
+        if not isinstance(data, dict):
+            raise ValueError('Expected a SoundCld configuration object')
+        return data
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        pass
-    logger.warning("Could not read SoundCld configuration file %s", path.name)
-    return {}
+        if strict:
+            raise
+        logger.warning("Could not read SoundCld configuration file %s", path.name)
+        return {}
 
 
 def write_json(path: Path, data: dict) -> None:

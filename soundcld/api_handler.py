@@ -14,6 +14,7 @@ from typing import Iterator, List, Optional, Union
 import requests
 
 from soundcld._credential_store import cookie_file_lock, default_config_dir, read_json, write_json
+from soundcld.errors import SoundCloudCookieSaveError
 from soundcld.request_handler import (
     BaseReq,
     CollectionGetReq,
@@ -60,7 +61,12 @@ def update_cookies_after(func):
             (self.cookies or {}).get('datadome') != previous
             and self._cookie_account_id(self.cookies or {})
         ):
-            self._update_cookies(previous)
+            try:
+                self._update_cookies(previous)
+            except (OSError, ValueError):
+                if result is True:
+                    raise SoundCloudCookieSaveError() from None
+                logger.warning('Could not save the updated SoundCld cookie after a rejected write')
         return result
 
     return wrapper
@@ -99,10 +105,10 @@ class BaseSound:
             ):
                 self.generate_client_id()
 
-    def _read_config(self, path: Path, legacy_path: str) -> Optional[dict]:
-        data = read_json(path)
+    def _read_config(self, path: Path, legacy_path: str, *, strict: bool = False) -> Optional[dict]:
+        data = read_json(path, strict=strict)
         if data is None and self._use_legacy_files:
-            return read_json(Path(legacy_path))
+            return read_json(Path(legacy_path), strict=strict)
         return data
 
     def _load_client_data(self) -> None:
@@ -169,17 +175,14 @@ class BaseSound:
     def _update_cookies(self, previous_datadome: str) -> None:
         if not self._cookies_from_disk:
             return
-        try:
-            with cookie_file_lock(self._cookie_path):
-                saved = self._read_config(self._cookie_path, cookieDirectory) or {}
-                if (
-                    saved.get('oauth_token') == self.cookies['oauth_token']
-                    and saved.get('datadome') == previous_datadome
-                ):
-                    saved['datadome'] = self.cookies['datadome']
-                    write_json(self._cookie_path, saved)
-        except OSError:
-            logger.warning('Could not save an updated SoundCld cookie')
+        with cookie_file_lock(self._cookie_path):
+            saved = self._read_config(self._cookie_path, cookieDirectory, strict=True) or {}
+            if (
+                saved.get('oauth_token') == self.cookies['oauth_token']
+                and saved.get('datadome') == previous_datadome
+            ):
+                saved['datadome'] = self.cookies['datadome']
+                write_json(self._cookie_path, saved)
 
     def _get_user(self, req: str) -> User:
         return GetReq[User](self, req, User)()

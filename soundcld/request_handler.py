@@ -1,16 +1,17 @@
 """
 Request Handler Of SoundCld
 """
-import json
 import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
+from http.cookies import CookieError, SimpleCookie
 from itertools import islice
-from typing import Dict, Generic, Iterator, List, Optional, TypeVar, Union, get_args, get_origin
+from typing import ClassVar, Generic, Iterator, List, Optional, TypeVar, Union, get_args, get_origin
 
 import requests
 from dacite import DaciteError
+from requests.structures import CaseInsensitiveDict
 
 from soundcld.errors import (
     SoundCloudHTTPError,
@@ -313,174 +314,69 @@ class CollectionGetReq(GetReq, Generic[T]):
         yield from self._iter_items(follow_pages=True)
 
 
-@dataclass
-class ComplexReq:
-    """
-    Core Class To Handle Complex
-    Requests Common Functionality.
-    """
+class ComplexReq(BaseReq):
+    """Send an authenticated write after a successful OPTIONS request."""
 
-    def _load_option(self, client, url, payload):
-        self.complex_cookies = client.cookies
-        self.complex_headers = client.headers
-        self.complex_headers['Content-Length'] = '0'
-        self.complex_headers['x-datadome-clientid'] = client.cookies['datadome']
-        if payload:
-            my_payload = json.dumps(payload)
-            my_payload = my_payload.replace(': "', ':"')
-            my_payload = my_payload.replace(', ', ',')
-            self.complex_headers['Content-Length'] = f'{len(my_payload)}'
+    method: ClassVar[str]
+
+    def __call__(self, **payload) -> bool:
+        self._call_params()
+        params = {name: value for name, value in self.params.items() if value is not None}
+        cookies = self.client.cookies.copy()
+        headers = CaseInsensitiveDict(self.client.headers)
+        headers.pop('Content-Length', None)
+        headers['x-datadome-clientid'] = cookies['datadome']
+
         with requests.options(
-                url=url,
-                timeout=20,
-                cookies=self.complex_cookies,
-                headers=self.complex_headers
-        ) as req:
-            if not f'{req.status_code}'.startswith('2'):
-                print(f'Something Went Wrong. Can\'t Get Options.'
-                      f'Error {req.status_code}')
-                return {'status': 'err'}
-            else:
-                logger.debug('SoundCloud OPTIONS returned HTTP %s', req.status_code)
-            req.raise_for_status()
+            self.resource_url, headers=headers.copy(), cookies=cookies,
+            timeout=20, allow_redirects=False,
+        ) as response:
+            if not 200 <= response.status_code < 300:
+                logger.warning('SoundCloud OPTIONS for %s returned HTTP %s', self.method, response.status_code)
+                return False
 
-    @staticmethod
-    def _update_datadome(req: requests.Response, client):
-        if 'x-set-cookie' in req.headers.keys():
-            x_set_cookie = req.headers['x-set-cookie']
-            x_set_cookie = x_set_cookie.split(';')
-            for item in x_set_cookie:
-                if 'datadome' in item:
-                    x_set_datadome_cookie = item.split('=')[1]
-                    client.cookies['datadome'] = x_set_datadome_cookie
-                    break
+        with requests.request(
+            self.method, self.resource_url, params=params, json=payload,
+            headers=headers, cookies=cookies, timeout=20, allow_redirects=False,
+        ) as response:
+            self._update_datadome(response, cookies)
+            if 200 <= response.status_code < 300:
+                logger.debug('SoundCloud %s returned HTTP %s', self.method, response.status_code)
+                return True
+            logger.warning('SoundCloud %s returned HTTP %s', self.method, response.status_code)
+            return False
 
+    def _update_datadome(self, response: requests.Response, sent_cookies: dict) -> None:
+        pair = response.headers.get('x-set-cookie', '').partition(';')[0]
+        if pair.partition('=')[0].strip() != 'datadome':
+            return
+        parsed = SimpleCookie()
+        try:
+            parsed.load(pair)
+        except CookieError:
+            return
+        morsel = parsed.get('datadome')
+        if morsel is None:
+            return
 
-@dataclass
-class PutReq(BaseReq, ComplexReq):
-    """
-    Core Class To Send PUT Request
-    To Soundcloud
-    """
-
-    def _load_href(
-            self,
-            url: str,
-            param: dict,
-            payload: dict
-    ) -> Dict:
-        params = urllib.parse.urlencode(
-            param,
-            quote_via=urllib.parse.quote
-        )
-        self._load_option(client=self.client, url=url, payload=payload)
-        req = requests.put(
-            url=url,
-            params=params,
-            json=payload,
-            timeout=20,
-            cookies=self.complex_cookies,
-            headers=self.complex_headers
-        )
-        self._update_datadome(req=req, client=self.client)
-        if not f'{req.status_code}'.startswith('2'):
-            print(f'Something Went Wrong. Error {req.status_code}')
-            return {'status': 'err'}
-        logger.debug('SoundCloud PUT returned HTTP %s', req.status_code)
-        req.raise_for_status()
-        return {'status': 'ok'}
-
-    def __call__(self, **kwargs):
-        self._call_params(**kwargs)
-        data = self._load_href(self.resource_url, self.params, kwargs)
-        if data['status'] == 'ok':
-            print('User Information Updated.')
-        else:
-            print('User Information Not Updated.')
+        value = morsel.value
+        current = self.client.cookies
+        if (
+            value.strip() and value.isascii() and value.isprintable()
+            and not any(character in value for character in ' ",;\\')
+            and current is not None and current.get('oauth_token') == sent_cookies['oauth_token']
+            and current.get('datadome') == sent_cookies['datadome']
+        ):
+            current['datadome'] = value
 
 
-@dataclass
-class DeleteReq(BaseReq, ComplexReq):
-    """
-    Core Class To Send Delete Request
-    To Soundcloud
-    """
-
-    def _load_href(
-            self,
-            url: str,
-            param: dict,
-            payload: dict
-    ) -> Dict:
-        params = urllib.parse.urlencode(
-            param,
-            quote_via=urllib.parse.quote
-        )
-        self._load_option(client=self.client, url=url, payload=payload)
-        req = requests.delete(
-            url=url,
-            params=params,
-            json=payload,
-            timeout=20,
-            cookies=self.complex_cookies,
-            headers=self.complex_headers
-        )
-        self._update_datadome(req=req, client=self.client)
-        if not f'{req.status_code}'.startswith('2'):
-            print(f'Something Went Wrong. Error {req.status_code}')
-            return {'status': 'err'}
-        logger.debug('SoundCloud DELETE returned HTTP %s', req.status_code)
-        req.raise_for_status()
-        return {'status': 'ok'}
-
-    def __call__(self, **kwargs):
-        self._call_params(**kwargs)
-        data = self._load_href(self.resource_url, self.params, kwargs)
-        if data['status'] == 'ok':
-            print('User Information Updated.')
-        else:
-            print('User Information Not Updated.')
+class PutReq(ComplexReq):
+    method = 'PUT'
 
 
-@dataclass
-class PostReq(BaseReq, ComplexReq):
-    """
-    Core Class To Send Post Request
-    To Soundcloud
-    """
+class DeleteReq(ComplexReq):
+    method = 'DELETE'
 
-    def _load_href(
-            self,
-            url: str,
-            param: dict,
-            payload: dict
-    ) -> Dict:
-        params = urllib.parse.urlencode(
-            param,
-            quote_via=urllib.parse.quote
-        )
-        self._load_option(client=self.client, url=url, payload=payload)
-        req = requests.post(
-            url=url,
-            params=params,
-            json=payload,
-            timeout=20,
-            cookies=self.complex_cookies,
-            headers=self.complex_headers
-        )
-        self._update_datadome(req=req, client=self.client)
-        if not f'{req.status_code}'.startswith('2'):
-            print(f'Something Went Wrong. Error {req.status_code}')
-            return {'status': 'err'}
-        logger.debug('SoundCloud POST returned HTTP %s', req.status_code)
-        req.raise_for_status()
-        return {'status': 'ok'}
 
-    def __call__(self, **kwargs):
-        self._call_params(**kwargs)
-        data = self._load_href(self.resource_url, self.params, kwargs)
-
-        if data['status'] == 'ok':
-            print('User Information Updated.')
-        else:
-            print('User Information Not Updated.')
+class PostReq(ComplexReq):
+    method = 'POST'

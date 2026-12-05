@@ -20,6 +20,7 @@
 - [Specifications](#specifications)
 - [Authentication](#authentication)
 - [Reads and pagination](#reads-and-pagination)
+- [Writes](#writes)
 - [Testing](#testing)
 - [Changelog](#changelog)
 - [License](#license)
@@ -102,6 +103,12 @@ Search and other collection methods return lazy iterators. They follow continuat
 Pass `strict_reads=True` to raise a `SoundCloudReadError` for failed data requests, malformed responses, or invalid continuations. Import it from `soundcld.errors`. The module also exposes `SoundCloudHTTPError` with `status_code`, `SoundCloudTransportError`, `SoundCloudResponseError`, and `SoundCloudPaginationError`. Iterator errors are raised when you consume the affected page or item.
 
 By default, unsuccessful HTTP reads retain the `None` or empty result behavior, invalid entries are skipped, and transport or JSON decoding exceptions still propagate from `requests`. Account login checks keep the return values described in [Authentication](#authentication).
+
+## Writes
+
+Profile, like, and playlist writes return `True` on an HTTP success. They return `False` when the session is unavailable or SoundCloud rejects the `OPTIONS` check or write. The initial `OPTIONS` request has no body. Write payloads are sent as JSON, with client parameters in the query.
+
+Transport exceptions from Requests still propagate. A write is attempted once, and write redirects are declined. If SoundCloud accepts a write and the updated cookie cannot be saved locally, the method raises `SoundCloudCookieSaveError` from `soundcld.errors`. The updated cookie remains in memory, and the write has already been accepted.
 
 ## Testing
 

@@ -1,4 +1,4 @@
-"""Errors raised by SoundCloud clients with strict_reads enabled."""
+"""Read and write errors raised by SoundCld."""
 
 
 class SoundCloudReadError(Exception):
@@ -21,3 +21,10 @@ class SoundCloudResponseError(SoundCloudReadError):
 
 class SoundCloudPaginationError(SoundCloudResponseError):
     """A continuation or redirect could not be followed safely."""
+
+
+class SoundCloudCookieSaveError(Exception):
+    """SoundCloud accepted a write whose updated session cookie could not be saved."""
+
+    def __init__(self):
+        super().__init__('SoundCloud accepted the write. The updated session cookie could not be saved.')
