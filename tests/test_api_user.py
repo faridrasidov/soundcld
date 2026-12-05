@@ -11,6 +11,8 @@ from soundcld.resource import (
     WebProfile
 )
 
+pytestmark = pytest.mark.live
+
 
 @pytest.fixture
 def soundcloud_client():

@@ -19,6 +19,7 @@
 - [Usage](#usage)
 - [Specifications](#specifications)
 - [Authentication](#authentication)
+- [Testing](#testing)
 - [Changelog](#changelog)
 - [License](#license)
 
@@ -91,6 +92,18 @@ named cookies.json. You will also need to change your "client_id" in data.json f
   "app_version": "<app_version>"
 }
 ```
+
+## Testing
+
+Install the test dependencies and run the offline suite.
+
+```shell
+python -m pip install ".[dev]"
+python -m pytest
+```
+
+To run the SoundCloud integration suite explicitly, use `python -m pytest -m live`.
+Live runs use the local client cache and account credentials described above.
 
 <a name="changelog"></a>
 ## Changelog

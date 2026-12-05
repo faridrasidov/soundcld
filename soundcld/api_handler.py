@@ -4,10 +4,10 @@ Api Handler Of SoundCld
 import json
 import os
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
+from typing import Iterator, List, Union
 
 import requests
 
@@ -156,7 +156,7 @@ class BaseSound:
     def _get_track(self, req: str) -> BasicTrack:
         return GetReq[BasicTrack](self, req, BasicTrack)()
 
-    def _get_track_list(self, req: str, **param) -> list[BasicTrack]:
+    def _get_track_list(self, req: str, **param) -> List[BasicTrack]:
         return ListGetReq[BasicTrack](self, req, BasicTrack)(**param)
 
     def _get_tracks(self, req: str, **param) -> Iterator[BasicTrack]:
@@ -196,17 +196,17 @@ class BaseSound:
             return ListGetReq[int](self, req, int)(**param)
         return ['Not Logged in']
 
-    def _get_conversations(self, req: str, **param) -> Iterator[Conversation] | list[str]:
+    def _get_conversations(self, req: str, **param) -> Union[Iterator[Conversation], List[str]]:
         if self.is_logged_in():
             return CollectionGetReq[Conversation](self, req, Conversation)(**param)
         return ['Not Logged in']
 
-    def _get_conversation_messages(self, req: str, **param) -> Iterator[Message] | list[str]:
+    def _get_conversation_messages(self, req: str, **param) -> Union[Iterator[Message], List[str]]:
         if self.is_logged_in():
             return CollectionGetReq[Message](self, req, Message)(**param)
         return ['Not Logged in']
 
-    def _get_web_profile_list(self, req: str) -> list[WebProfile]:
+    def _get_web_profile_list(self, req: str) -> List[WebProfile]:
         return ListGetReq[WebProfile](self, req, WebProfile)()
 
     @update_cookies_after

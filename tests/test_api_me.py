@@ -7,6 +7,8 @@ from soundcld.resource import (
     User
 )
 
+pytestmark = pytest.mark.live
+
 
 @pytest.fixture
 def soundcloud_client():
