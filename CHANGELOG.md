@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve omitted profile and playlist fields, send explicit empty text, and handle playlist and release type changes consistently.
 - Return `False` on failed or incomplete playlist lookups, report missing track IDs before removing anything, and serialize edits to the same playlist within each process.
 
+### Error capture
+
+- Add an opt-in error capture mode. `capture_errors=True`, a file path, or `SOUNDCLD_CAPTURE_ERRORS` records unexpected HTTP statuses, invalid JSON, unexpected shapes, undecodable items, pagination and transport failures, and rejected writes. Records go to a JSONL file and to `captured_errors`, with credentials redacted.
+
 ### Packaging and tests
 
 - Include the offline pytest configuration, fixtures, and tox configuration in the source archive, and exclude local credential files.

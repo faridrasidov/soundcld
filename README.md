@@ -21,6 +21,7 @@
 - [Authentication](#authentication)
 - [Reads and pagination](#reads-and-pagination)
 - [Writes](#writes)
+- [Error capture](#error-capture)
 - [Testing](#testing)
 - [Changelog](#changelog)
 - [License](#license)
@@ -117,6 +118,25 @@ Leave a text argument at `None` to keep its value, or pass `""` to send an expli
 `create_playlist` accepts a single track ID or a list of IDs, and sends the chosen visibility inside the `playlist` object. Track additions and removals preserve order and duplicate occurrences. A removal takes one occurrence per requested ID and raises `ValueError` with the missing IDs if the complete batch cannot be applied.
 
 An incomplete playlist track list returns `False`. Failed lookups also return `False` with the default read behavior, and `strict_reads=True` exposes lookup errors as usual. Edits to the same playlist are serialized across SoundCld clients within one process. A change from another process or from the SoundCloud site between the read and PUT can still be overwritten. Support for server-side conditional playlist writes remains unverified.
+
+## Error capture
+
+Error capture records unexpected SoundCloud responses so you can see what went wrong. It is off by default and does not change what a method returns or raises.
+
+```python
+sc = SoundCloud(capture_errors=True)
+sc.get_track(123)
+for record in sc.captured_errors:
+    print(record["kind"], record.get("status"), record["url"])
+```
+
+`capture_errors=True` appends one JSON object per line to `errors.jsonl` in the configuration directory. Pass a path to write elsewhere. Without the argument, the client reads `SOUNDCLD_CAPTURE_ERRORS`: `1` uses the default file and any other value is used as the path. `capture_errors=False` turns capture off whatever the variable says.
+
+`sc.captured_errors` holds the most recent `capture_limit` records (default 100), and `sc.clear_captured_errors()` empties that list. The file keeps every record.
+
+Each record has `timestamp`, `kind`, `method`, `url`, and `strict_reads`, and where they apply `status`, `headers`, `body`, `data`, `error`, and `detail`. `kind` is one of `http_status`, `invalid_json`, `unexpected_shape`, `decode_failed`, `pagination`, `transport`, `options_rejected`, or `write_rejected`. Response bodies and raw items are cut at 8 KiB.
+
+Records never include request headers, cookies, or write payloads. The `client_id`, `app_version`, `oauth_token`, and `secret_token` query parameters are removed, and the client ID and session cookie values are replaced with `[REDACTED]` wherever they appear. Records can still contain SoundCloud response data, including private data from your account, so review the file before you share it.
 
 ## Testing
 

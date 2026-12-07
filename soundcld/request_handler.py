@@ -124,6 +124,23 @@ class BaseReq(Generic[T]):
             'app_locale': 'en'
         })
 
+    def _capture(self, kind: str, method: str, url: str | None, *, error: BaseException | None = None, **details) -> None:
+        """Record an unexpected response when the client enabled error capture."""
+        if error is not None:
+            error._soundcld_captured = True
+        capture = getattr(self.client, '_capture', None)
+        if capture is None:
+            return
+        secrets = [(getattr(self.client, 'data', None) or {}).get('client_id')]
+        secrets.extend((getattr(self.client, 'cookies', None) or {}).values())
+        try:
+            capture.record(
+                kind, method=method, url=url, error=error,
+                strict=bool(getattr(self.client, 'strict_reads', False)), secrets=secrets, **details,
+            )
+        except Exception:  # diagnostics must never change the request outcome
+            logger.warning('Could not capture the unexpected SoundCloud response', exc_info=True)
+
 
 @dataclass
 class GetReq(BaseReq, Generic[T]):
@@ -172,9 +189,12 @@ class GetReq(BaseReq, Generic[T]):
                 redirects.add(url)
                 try:
                     response = session.get(url, timeout=20, allow_redirects=False, headers=self.client.headers)
-                except (requests.RequestException, ValueError):
+                except (requests.RequestException, ValueError) as error:
+                    self._capture('transport', 'GET', url, error=error)
                     if getattr(self.client, 'strict_reads', False):
-                        raise SoundCloudTransportError('Could not complete the SoundCloud request') from None
+                        transport_error = SoundCloudTransportError('Could not complete the SoundCloud request')
+                        transport_error._soundcld_captured = True
+                        raise transport_error from None
                     raise
                 if not response.is_redirect:
                     return response, url
@@ -200,7 +220,7 @@ class GetReq(BaseReq, Generic[T]):
         response, response_url = self._get_response(url)
         with response:
             if not self._should_renew(response, response_url) or not self.client.generate_client_id():
-                return self._response_json(response), response_url
+                return self._response_json(response, response_url), response_url
 
         parts = urllib.parse.urlsplit(response_url)
         query = '&'.join(
@@ -213,21 +233,29 @@ class GetReq(BaseReq, Generic[T]):
         )
         response, response_url = self._get_response(retry_url)
         with response:
-            return self._response_json(response), response_url
+            return self._response_json(response, response_url), response_url
 
-    def _response_json(self, response: requests.Response):
+    def _response_json(self, response: requests.Response, url: str | None = None):
         if response.status_code == 204:
             return None
         if response.status_code not in (200, 201):
-            raise SoundCloudHTTPError(response.status_code)
+            error = SoundCloudHTTPError(response.status_code)
+            self._capture('http_status', 'GET', url, response=response, error=error)
+            raise error
         try:
             return response.json()
-        except ValueError:
+        except ValueError as decode_error:
+            self._capture('invalid_json', 'GET', url, response=response, error=decode_error)
             if getattr(self.client, 'strict_reads', False):
-                raise SoundCloudResponseError('SoundCloud returned invalid JSON') from None
+                error = SoundCloudResponseError('SoundCloud returned invalid JSON')
+                error._soundcld_captured = True
+                raise error from None
             raise
 
-    def _report_read_error(self, error: SoundCloudReadError) -> None:
+    def _report_read_error(self, error: SoundCloudReadError, url: str | None = None) -> None:
+        if not getattr(error, '_soundcld_captured', False):
+            kind = 'pagination' if isinstance(error, SoundCloudPaginationError) else 'unexpected_shape'
+            self._capture(kind, 'GET', url or self.resource_url, error=error)
         if getattr(self.client, 'strict_reads', False):
             raise error
         logger.warning('%s', error)
@@ -236,6 +264,10 @@ class GetReq(BaseReq, Generic[T]):
         try:
             return _convert_resource(data, self.return_type)
         except SoundCloudResponseError as error:
+            self._capture(
+                'decode_failed', 'GET', getattr(self, '_current_url', None) or self.resource_url,
+                error=error, data=data, detail=f'expected {getattr(self.return_type, "__name__", self.return_type)}',
+            )
             self._report_read_error(error)
             return None
 
@@ -266,28 +298,41 @@ class GetReq(BaseReq, Generic[T]):
                 requested_page = self._page_key(url)
                 if requested_page in seen:
                     raise SoundCloudPaginationError('SoundCloud API repeated a continuation')
+                self._current_url = url
                 data, response_url = self._load_href(url)
+                self._current_url = response_url
                 returned_page = self._page_key(response_url)
                 if returned_page in seen:
                     raise SoundCloudPaginationError('SoundCloud API repeated a page')
                 seen.update((requested_page, returned_page))
-                items, next_href = self._page_items(data, singleton)
+                try:
+                    items, next_href = self._page_items(data, singleton)
+                except SoundCloudResponseError as error:
+                    self._capture('unexpected_shape', 'GET', response_url, error=error, data=data)
+                    raise
                 for raw_item in items:
                     item = self._decode_item(raw_item)
                     if item is not None:
                         yield item
                 if not follow_pages or next_href is None or next_href == '':
                     break
-                url = self._trusted_url(next_href, response_url)
+                try:
+                    url = self._trusted_url(next_href, response_url)
+                except SoundCloudPaginationError as error:
+                    self._capture(
+                        'pagination', 'GET', response_url, error=error, detail=f'next_href: {next_href!r}',
+                    )
+                    raise
         except SoundCloudReadError as error:
-            self._report_read_error(error)
+            self._report_read_error(error, getattr(self, '_current_url', None))
 
     def __call__(self, **kwargs) -> T | None:
         self._call_params(**kwargs)
+        self._current_url = self._with_query(self.resource_url, self.params)
         try:
-            data, _ = self._load_href(self._with_query(self.resource_url, self.params))
+            data, _ = self._load_href(self._current_url)
         except SoundCloudReadError as error:
-            self._report_read_error(error)
+            self._report_read_error(error, self._current_url)
             return None
         return self._decode_item(data) if data is not None else None
 
@@ -339,6 +384,7 @@ class ComplexReq(BaseReq):
             timeout=20, allow_redirects=False,
         ) as response:
             if not 200 <= response.status_code < 300:
+                self._capture('options_rejected', 'OPTIONS', self.resource_url, response=response)
                 logger.warning('SoundCloud OPTIONS for %s returned HTTP %s', self.method, response.status_code)
                 return False
 
@@ -350,6 +396,7 @@ class ComplexReq(BaseReq):
             if 200 <= response.status_code < 300:
                 logger.debug('SoundCloud %s returned HTTP %s', self.method, response.status_code)
                 return True
+            self._capture('write_rejected', self.method, self.resource_url, response=response)
             logger.warning('SoundCloud %s returned HTTP %s', self.method, response.status_code)
             return False
 

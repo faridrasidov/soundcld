@@ -14,6 +14,7 @@ from typing import Union
 
 import requests
 
+from soundcld._capture import ErrorCapture
 from soundcld._credential_store import cookie_file_lock, default_config_dir, read_json, write_json
 from soundcld.errors import SoundCloudCookieSaveError
 from soundcld.request_handler import (
@@ -48,6 +49,8 @@ confDirectory = scriptDirectory + '/data.json'
 cookieDirectory = scriptDirectory + '/cookies.json'
 headerDirectory = scriptDirectory + '/headers.json'
 COOKIE_KEYS = ('moe_uuid', 'oauth_token', 'sc_anonymous_id', 'datadome')
+CAPTURE_FILE = 'errors.jsonl'
+CAPTURE_ENV = 'SOUNDCLD_CAPTURE_ERRORS'
 LOGIN_CACHE_SECONDS = 60
 CLIENT_ID_PATTERN = re.compile(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{32})["\']')
 ASSET_PATTERN = re.compile(r'src=["\'](https://a-v2\.sndcdn\.com/assets/[^"\']+\.js)["\']')
@@ -87,6 +90,8 @@ class BaseSound:
     config_dir: str | Path | None = None
     allow_id_discovery: bool = True
     strict_reads: bool = False
+    capture_errors: bool | str | Path | None = None
+    capture_limit: int = 100
 
     def __post_init__(self) -> None:
         selected_dir = self.config_dir or os.environ.get('SOUNDCLD_CONFIG_DIR')
@@ -96,6 +101,7 @@ class BaseSound:
         self._cookie_path = self.config_dir / 'cookies.json'
         self._validated_session = None
         self._login_valid_until = 0.0
+        self._capture = self._build_capture()
         self._load_client_data()
         self._load_cookies()
         self._load_headers()
@@ -105,6 +111,30 @@ class BaseSound:
                 self.auto_id_gen and self._probe_client_id(client_id, self.data['app_version']) is False
             ):
                 self.generate_client_id()
+
+    def _build_capture(self) -> ErrorCapture | None:
+        setting = self.capture_errors
+        if setting is None:
+            value = os.environ.get(CAPTURE_ENV, '').strip()
+            lowered = value.lower()
+            if lowered in ('', '0', 'false', 'no', 'off'):
+                return None
+            setting = True if lowered in ('1', 'true', 'yes', 'on') else value
+        if setting is True:
+            return ErrorCapture(self.config_dir / CAPTURE_FILE, self.capture_limit)
+        if not setting:
+            return None
+        return ErrorCapture(Path(setting).expanduser(), self.capture_limit)
+
+    @property
+    def captured_errors(self) -> list[dict]:
+        """Recent unexpected responses recorded by the error capture mode."""
+        return self._capture.records if self._capture is not None else []
+
+    def clear_captured_errors(self) -> None:
+        """Forget the in-memory records. The capture file is left unchanged."""
+        if self._capture is not None:
+            self._capture.clear()
 
     def _read_config(self, path: Path, legacy_path: str, *, strict: bool = False) -> dict | None:
         data = read_json(path, strict=strict)
