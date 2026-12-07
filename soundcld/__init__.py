@@ -1,11 +1,39 @@
 """
 SoundCld Is Soundcloud-v2 api handler
 """
-from datetime import datetime
-from typing import List, Union
+import logging
+from collections import Counter
+from datetime import UTC, date, datetime
+from threading import Lock
+from typing import Union
+from urllib.parse import quote
+from weakref import WeakValueDictionary
 
-import soundcld.resource
+from . import resource
 from .api_handler import BaseSound
+
+logger = logging.getLogger(__name__)
+_release_types = frozenset(('album', 'compilation', 'single', 'ep'))
+_playlist_locks = WeakValueDictionary()
+_playlist_locks_guard = Lock()
+
+
+def _playlist_lock(playlist_id: int):
+    with _playlist_locks_guard:
+        lock = _playlist_locks.get(playlist_id)
+        if lock is None:
+            lock = Lock()
+            _playlist_locks[playlist_id] = lock
+        return lock
+
+
+def _playlist_track_ids(value: int | list[int]) -> list[int]:
+    if isinstance(value, (str, bytes, bytearray)):
+        raise TypeError('Expected a track ID or an iterable of track IDs')
+    ids = [value] if isinstance(value, int) else list(value)
+    if any(not isinstance(track_id, int) or isinstance(track_id, bool) for track_id in ids):
+        raise TypeError('Playlist track IDs must be integers')
+    return ids
 
 
 class SoundCloud(BaseSound):
@@ -221,14 +249,13 @@ class SoundCloud(BaseSound):
         link = f'/tracks/{track_id}'
         return self._get_track(link)
 
-    def get_tracks(self, track_ids: List[int]):
+    def get_tracks(self, track_ids: list[int]):
         """
         Get Multiple Tracks By Track IDs
         """
         link = '/tracks'
         param = {
-            'ids': ','.join([str(its) for its in track_ids]),
-            '%5Bobject%20Object%5D': ''
+            'ids': ','.join(str(track_id) for track_id in track_ids),
         }
         return self._get_track_list(link, **param)
 
@@ -279,7 +306,7 @@ class SoundCloud(BaseSound):
         """
         Get Recent Tracks With Tag Word
         """
-        link = f'/recent-tracks/{tag}'
+        link = '/recent-tracks/' + quote(tag, safe='')
         return self._get_tracks(link)
 
     def get_playlist(self, playlist_id: int):
@@ -369,7 +396,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.Track, resource.BasicTrack], **param)
 
     def get_search_users(
             self,
@@ -392,7 +419,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.User, resource.BasicUser], **param)
 
     def get_search_albums(
             self,
@@ -415,7 +442,7 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.AlbumPlaylist, resource.BasicAlbumPlaylist], **param)
 
     def get_search_playlists(
             self,
@@ -438,13 +465,15 @@ class SoundCloud(BaseSound):
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_searches(link, **param)
+        return self._get_searches(link, Union[resource.AlbumPlaylist, resource.BasicAlbumPlaylist], **param)
 
     def get_web_profiles(self, user_id: int):
         """
         Get User's WebProfiles Users By User ID
         """
-        if not user_id and self.is_logged_in():
+        if not user_id:
+            if not self.is_logged_in():
+                return []
             user_id = self.my_account_id
         link = f'/users/soundcloud:users:{user_id}/web-profiles'
         return self._get_web_profile_list(link)
@@ -453,6 +482,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Tracks
         """
+        if not self.is_logged_in():
+            return iter(())
         return self.get_user_tracks(self.my_account_id, representation='owner')
 
     def get_user_followings_not_followed_by_me(
@@ -466,6 +497,8 @@ class SoundCloud(BaseSound):
         Get User's Following Users,
         Which Not Followed By Me {Logged-In User}
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/users/{user_id}/followings/not_followed_by/{self.my_account_id}'
         param = {
             'limit': limit,
@@ -485,6 +518,8 @@ class SoundCloud(BaseSound):
         Get User's Follower Users,
         Which Followed By Me {Logged-In User}
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/users/{user_id}/followers/followed_by/{self.my_account_id}'
         param = {
             'limit': limit,
@@ -503,7 +538,7 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Conversation Messages By User ID
         """
-        link = f'/users/{self.my_account_id}/conversations/{user_id}/messages'
+        link = f'/{user_id}/messages'
         param = {
             'limit': limit,
             'offset': offset,
@@ -520,13 +555,12 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Conversations Thumb {Last Message}
         """
-        link = f'/users/{self.my_account_id}/conversations'
         param = {
             'limit': limit,
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_conversations(link, **param)
+        return self._get_conversations('', **param)
 
     def get_my_unread_conversations(
             self,
@@ -538,19 +572,20 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Unread Conversations
         """
-        link = f'/users/{self.my_account_id}/conversations/unread'
         param = {
             'force': force,
             'limit': limit,
             'offset': offset,
             'linked_partitioning': linked_partitioning
         }
-        return self._get_conversations(link, **param)
+        return self._get_conversations('/unread', **param)
 
     def get_my_streams(self, limit: int = 24):
         """
         Get My {Logged-In User} Streams/Reposts By User ID
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/stream/users/{self.my_account_id}'
         param = {
             'offset': '',
@@ -562,6 +597,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Reposts
         """
+        if not self.is_logged_in():
+            return iter(())
         link = f'/stream/users/{self.my_account_id}/reposts'
         param = {
             'offset': '',
@@ -638,6 +675,8 @@ class SoundCloud(BaseSound):
         """
         Get My {Logged-In User} Followings IDs.
         """
+        if not self.is_logged_in():
+            return ['Not Logged in']
         link = f'/users/{self.my_account_id}/followings/ids'
         param = {
             'limit': limit,
@@ -654,12 +693,16 @@ class SoundCloud(BaseSound):
             description: str = None,
             first_name: str = None,
             last_name: str = None
-    ):
+    ) -> bool:
         """
         Changes My {Logged-In User} Information.
         """
+        if not self.is_logged_in():
+            return False
         link = '/me'
         last_info = self.get_user(self.my_account_id)
+        if last_info is None:
+            return False
         payload = {
             'city': city,
             'country_code': country_code,
@@ -670,117 +713,125 @@ class SoundCloud(BaseSound):
             'username': username
         }
         for item, value in payload.items():
-            if not value:
+            if value is None:
                 payload[item] = last_info[item]
         return self._put_payload(link, **payload)
 
-    def like_track(self, track_id: int):
+    def like_track(self, track_id: int) -> bool:
         """
         Likes The Track by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._put_payload(link)
 
-    def like_playlist(self, playlist_id: int):
+    def like_playlist(self, playlist_id: int) -> bool:
         """
         Likes The Playlist or Album by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/playlist_likes/{playlist_id}'
         return self._put_payload(link)
 
-    def dislike_track(self, track_id: int):
+    def dislike_track(self, track_id: int) -> bool:
         """
         Dislikes The Track by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/track_likes/{track_id}'
         return self._delete_payload(link)
 
-    def dislike_playlist(self, playlist_id: int):
+    def dislike_playlist(self, playlist_id: int) -> bool:
         """
         Dislikes The Playlist or Album by Me {Logged-In User}.
         """
+        if not self.is_logged_in():
+            return False
         link = f'/users/{self.my_account_id}/playlist_likes/{playlist_id}'
         return self._delete_payload(link)
 
     def create_playlist(
             self,
             playlist_name: str,
-            trak_id: Union[int, List[int]],
+            trak_id: int | list[int],
             is_public: bool = True
-    ):
+    ) -> bool:
         """
         Creates The Playlist by Me {Logged-In User}.
         """
-        link = f'/playlists'
-        payload = {
-            'playlist': {
-                'title': playlist_name,
-                'tracks': [trak_id],
-                '_resource_id': 'f-',
-                '_resource_type': 'playlist'
-            }
+        if not self.is_logged_in():
+            return False
+        playlist = {
+            'title': playlist_name,
+            'tracks': _playlist_track_ids(trak_id),
+            'sharing': 'public' if is_public else 'private',
+            '_resource_id': 'f-',
+            '_resource_type': 'playlist',
         }
-        if is_public:
-            payload['sharing'] = 'public'
-        else:
-            payload['sharing'] = 'private'
-        return self._post_payload(link, **payload)
+        return self._post_payload('/playlists', playlist=playlist)
 
-    def delete_playlist(self, playlist_id: int):
+    def delete_playlist(self, playlist_id: int) -> bool:
         """
         Removes The Playlist by Me {Logged-In User}.
         """
-        link = f'/playlists/{playlist_id}'
-        return self._delete_payload(link)
+        with _playlist_lock(playlist_id):
+            return self._delete_payload(f'/playlists/{playlist_id}')
 
     def add_track_to_playlist(
             self,
             playlist_id: int,
-            track_id: Union[int, List[int]]
-    ):
+            track_id: int | list[int]
+    ) -> bool:
         """
         Adds Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
         """
-        link = f'/playlists/{playlist_id}'
-        temp_playlist = self.get_playlist(playlist_id)
-        temp_tracks = []
-        for item in temp_playlist.tracks:
-            temp_tracks.append(item.id)
-        if isinstance(track_id, int):
-            temp_tracks.append(track_id)
-        else:
-            temp_tracks.extend(track_id)
-        payload = {
-            'playlist': {
-                'tracks': temp_tracks
-            }
-        }
-        return self._put_payload(link, **payload)
+        return self._update_playlist_tracks(playlist_id, track_id, add=True)
 
     def remove_track_from_playlist(
             self,
             playlist_id: int,
-            track_id: Union[int, List[int]]
-    ):
+            track_id: int | list[int]
+    ) -> bool:
         """
-        Removes Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
+        Remove one occurrence per requested ID without changing the order of other tracks.
         """
-        link = f'/playlists/{playlist_id}'
-        temp_playlist = self.get_playlist(playlist_id)
-        temp_tracks = []
-        for item in temp_playlist.tracks:
-            temp_tracks.append(item.id)
-        if isinstance(track_id, int):
-            temp_tracks.remove(track_id)
-        else:
-            for item in track_id:
-                temp_tracks.remove(item)
-        payload = {
-            'playlist': {
-                'tracks': temp_tracks
-            }
-        }
-        return self._put_payload(link, **payload)
+        return self._update_playlist_tracks(playlist_id, track_id, add=False)
+
+    def _get_playlist_for_update(self, playlist_id: int) -> resource.BasicAlbumPlaylist | None:
+        playlist = self.get_playlist(playlist_id)
+        if playlist is not None and (playlist.id != playlist_id or len(playlist.tracks) < playlist.track_count):
+            logger.warning('Playlist update requires the requested playlist and its complete track list')
+            return None
+        return playlist
+
+    def _update_playlist_tracks(
+        self, playlist_id: int, track_id: int | list[int], *, add: bool
+    ) -> bool:
+        if not self.is_logged_in():
+            return False
+        requested = _playlist_track_ids(track_id)
+        with _playlist_lock(playlist_id):
+            playlist = self._get_playlist_for_update(playlist_id)
+            if playlist is None:
+                return False
+            existing = [track.id for track in playlist.tracks]
+            if add:
+                updated = existing + requested
+            else:
+                remaining = Counter(requested)
+                updated = []
+                for track in existing:
+                    if remaining[track]:
+                        remaining[track] -= 1
+                    else:
+                        updated.append(track)
+                missing = list(remaining.elements())
+                if missing:
+                    raise ValueError(f'Playlist {playlist_id} is missing track IDs {missing}')
+            return self._put_payload(f'/playlists/{playlist_id}', playlist={'tracks': updated})
 
     def edit_playlist_info(
             self,
@@ -792,7 +843,7 @@ class SoundCloud(BaseSound):
             genre: str = None,
             tag: str = None,
             permalink: str = None
-    ):
+    ) -> bool:
         """
         Changes The Playlist Info by Me {Logged-In User}.
 
@@ -800,46 +851,54 @@ class SoundCloud(BaseSound):
         :param title: Title Of Playlist
         :param description: Description Of Playlist
         :param playlist_type: Must Be One Of These [playlist, album, compilation, single, ep]
-        :param release_date: Must Be In "year-month-day" Format
+        :param release_date: YYYY-MM-DD, or an empty string to clear a regular playlist's date
         :param genre: Genre Of Playlist
         :param tag: Tag or Tags Of Playlist
         :param permalink: The Link Name Of Playlist
         """
-        link = f'/playlists/{playlist_id}'
-        playlist_temp_data = self.get_playlist(playlist_id)
-        payload = {
+        if not self.is_logged_in():
+            return False
+        if playlist_type is not None and playlist_type != 'playlist' and playlist_type not in _release_types:
+            raise ValueError('playlist_type must be playlist, album, compilation, single, or ep')
+        if release_date is not None and release_date != '':
+            try:
+                formatted_date = date.fromisoformat(release_date).isoformat()
+            except (TypeError, ValueError):
+                raise ValueError('release_date must be YYYY-MM-DD') from None
+            if release_date != formatted_date:
+                raise ValueError('release_date must be YYYY-MM-DD')
+
+        changes = {
             'title': title,
             'description': description,
-            'kind': playlist_type,
-            'release_date': release_date,
             'genre': genre,
             'tag_list': tag,
-            'permalink': permalink
+            'permalink': permalink,
         }
-        temp_dict = {}
-        for item, value in playlist_temp_data.items():
-            temp_dict[item] = value
-        for item, value in payload.items():
-            if value:
-                temp_dict[item] = value
-                if item == 'permalink':
-                    temp_link = playlist_temp_data['permalink_url'].split('/')
-                    temp_link[-1] = temp_dict[item]
-                    temp_dict['permalink_url'] = '/'.join(temp_link)
-                elif item == 'kind':
-                    if not (temp_dict['release_date'] or payload['release_date']):
-                        print('release_date not added')
-                        return
-                    if value != 'playlist':
-                        temp_dict['set_type'] = value
-                    else:
-                        temp_dict['set_type'] = None
-        some_arr = []
-        for item in playlist_temp_data.tracks:
-            some_arr.append(item.id)
-        now = datetime.utcnow()
-        temp_dict['last_modified'] = f'{now.isoformat().split(".")[0]}Z'
-        temp_dict['tracks'] = some_arr
-        temp_dict['_resource_id'] = playlist_id
-        temp_dict['_resource_type'] = playlist_temp_data.kind
-        return self._put_payload(link, **temp_dict)
+        with _playlist_lock(playlist_id):
+            playlist = self._get_playlist_for_update(playlist_id)
+            if playlist is None:
+                return False
+            payload = dict(playlist.items())
+            payload.update({key: value for key, value in changes.items() if value is not None})
+            if permalink is not None:
+                url_parts = playlist.permalink_url.split('/')
+                url_parts[-1] = permalink
+                payload['permalink_url'] = '/'.join(url_parts)
+            if release_date is not None:
+                payload['release_date'] = release_date or None
+            if playlist_type is not None:
+                payload['kind'] = 'playlist'
+                payload['is_album'] = playlist_type in _release_types
+                payload['set_type'] = playlist_type if payload['is_album'] else None
+            if (
+                (playlist_type is not None or release_date is not None)
+                and payload['set_type'] in _release_types and not payload['release_date']
+            ):
+                logger.warning('A release date is required for a SoundCloud release')
+                return False
+            payload['last_modified'] = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+            payload['tracks'] = [track.id for track in playlist.tracks]
+            payload['_resource_id'] = playlist_id
+            payload['_resource_type'] = 'playlist'
+            return self._put_payload(f'/playlists/{playlist_id}', playlist=payload)

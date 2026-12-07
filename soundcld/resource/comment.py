@@ -25,7 +25,7 @@ class BasicComment(BaseData):
     kind: str
     id: int
     body: str
-    created_at: datetime.datetime
+    created_at: datetime.datetime | None
     timestamp: int
     track_id: int
     user_id: int

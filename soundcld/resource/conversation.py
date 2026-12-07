@@ -3,7 +3,6 @@ Conversation Object
 """
 import datetime
 from dataclasses import dataclass
-from typing import Tuple, Union
 
 from soundcld.resource.base import BaseData
 from soundcld.resource.message import Message
@@ -20,4 +19,4 @@ class Conversation(BaseData):
     read: bool
     started_at: datetime.datetime
     summary: str
-    users: Tuple[Union[BasicUser, MissingUser], ...]
+    users: tuple[BasicUser | MissingUser, ...]

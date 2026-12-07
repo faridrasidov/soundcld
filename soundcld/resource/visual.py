@@ -2,7 +2,6 @@
 Visual Object
 """
 from dataclasses import dataclass
-from typing import Tuple, Optional
 
 from soundcld.resource.base import BaseData
 
@@ -25,5 +24,5 @@ class Visuals(BaseData):
     """
     urn: str
     enabled: bool
-    tracking: Optional[str]
-    visuals: Tuple[Visual]
+    tracking: str | None
+    visuals: tuple[Visual]

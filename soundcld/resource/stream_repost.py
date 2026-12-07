@@ -3,7 +3,6 @@ Stream And Repost Object
 """
 import datetime
 from dataclasses import dataclass
-from typing import Optional
 
 from soundcld.resource.base import BaseData
 from soundcld.resource.playlist_album import BasicAlbumPlaylist
@@ -16,11 +15,11 @@ class BaseStreamItem(BaseData):
     """
     Base Stream Object
     """
-    created_at: datetime.datetime
+    created_at: datetime.datetime | None
     type: str
     user: BasicUser
     uuid: str
-    caption: Optional[str]
+    caption: str | None
 
 
 @dataclass
@@ -30,7 +29,7 @@ class Reposted(BaseData):
     """
     target_urn: str
     user_urn: str
-    caption: Optional[str]
+    caption: str | None
 
 
 @dataclass
@@ -38,7 +37,7 @@ class BaseStreamRepostItem(BaseStreamItem):
     """
     Base Reposted Stream Object
     """
-    reposted: Optional[Reposted]
+    reposted: Reposted | None
 
 
 @dataclass
