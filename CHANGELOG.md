@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Packaging and tests
 
 - Include the offline pytest configuration, fixtures, and tox configuration in the source archive, and exclude local credential files.
-- Run credential-free GitHub Actions checks on `dev` and `master` with Python 3.8 through 3.12.
+- Require Python 3.11 or later and drop support for Python 3.8, 3.9, and 3.10.
+- Run credential-free GitHub Actions checks on `dev` and `master` with Python 3.11 through 3.13.
 
 ### Added
 - Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.

@@ -130,7 +130,7 @@ python -m pytest
 To run the SoundCloud integration suite explicitly, use `python -m pytest -m live`.
 The live suite covers reads. For authenticated checks, set `SOUNDCLD_CONFIG_DIR` to an isolated test-account directory. Use a disposable private playlist for manual write checks.
 
-The source archive includes the offline test configuration and fixtures. CI runs the offline suite on Python 3.8 through 3.12. The playlist update and batch track lookup fixtures follow the [recorded web playlist request](https://gist.github.com/JBou/0538a57df21a2b3479c152ab7d4601e7?permalink_comment_id=3718019) and the [yt-dlp batch lookup](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/soundcloud.py#L3621-L3633).
+The source archive includes the offline test configuration and fixtures. CI runs the offline suite on Python 3.11 through 3.13. The playlist update and batch track lookup fixtures follow the [recorded web playlist request](https://gist.github.com/JBou/0538a57df21a2b3479c152ab7d4601e7?permalink_comment_id=3718019) and the [yt-dlp batch lookup](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/soundcloud.py#L3621-L3633).
 
 <a name="changelog"></a>
 ## Changelog
