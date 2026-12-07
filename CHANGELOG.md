@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Require Python 3.11 or later and drop support for Python 3.8, 3.9, and 3.10.
 - Replace flake8 and pylint with Ruff, configured in `pyproject.toml`, and modernize type annotations.
 - Run tox on Python 3.11 through 3.13 from one shared wheel, with an isolated configuration directory, plus `lint`, `fix`, and opt-in `live` environments.
-- Run credential-free GitHub Actions checks on `dev` and `master` with Python 3.11 through 3.13.
+- Run credential-free GitHub Actions checks on `dev` and `master` with Python 3.11 through 3.13. Ruff runs once in a separate job, pip downloads are cached, and superseded runs are cancelled.
 
 ### Added
 - Automatic mid-flight client ID renewal and a single request retry when the API rejects the client ID.
