@@ -4,8 +4,6 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Optional
-
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +13,7 @@ def default_config_dir() -> Path:
     return (Path(base) if base else Path.home() / ".config") / "soundcld"
 
 
-def read_json(path: Path, *, strict: bool = False) -> Optional[dict]:
+def read_json(path: Path, *, strict: bool = False) -> dict | None:
     try:
         with path.open(encoding="utf-8") as file:
             data = json.load(file)

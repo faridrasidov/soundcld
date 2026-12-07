@@ -5,11 +5,12 @@ import json
 import logging
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import wraps
 from pathlib import Path
 from time import monotonic
-from typing import Iterator, List, Optional, Union
+from typing import Union
 
 import requests
 
@@ -80,10 +81,10 @@ class BaseSound:
     auth: bool = False
     auto_id_gen: bool = True
 
-    my_account_id: Optional[Union[int, str]] = None
-    cookies: Optional[dict] = field(default=None, repr=False)
-    headers: Optional[dict] = field(default=None, repr=False)
-    config_dir: Optional[Union[str, Path]] = None
+    my_account_id: int | str | None = None
+    cookies: dict | None = field(default=None, repr=False)
+    headers: dict | None = field(default=None, repr=False)
+    config_dir: str | Path | None = None
     allow_id_discovery: bool = True
     strict_reads: bool = False
 
@@ -105,7 +106,7 @@ class BaseSound:
             ):
                 self.generate_client_id()
 
-    def _read_config(self, path: Path, legacy_path: str, *, strict: bool = False) -> Optional[dict]:
+    def _read_config(self, path: Path, legacy_path: str, *, strict: bool = False) -> dict | None:
         data = read_json(path, strict=strict)
         if data is None and self._use_legacy_files:
             return read_json(Path(legacy_path), strict=strict)
@@ -123,7 +124,7 @@ class BaseSound:
         }
 
     @staticmethod
-    def _cookie_account_id(cookies: dict) -> Optional[str]:
+    def _cookie_account_id(cookies: dict) -> str | None:
         for key in COOKIE_KEYS:
             value = cookies.get(key)
             if not isinstance(value, str) or not value.strip() or not value.isascii() or not value.isprintable():
@@ -187,13 +188,13 @@ class BaseSound:
     def _get_user(self, req: str) -> User:
         return GetReq[User](self, req, User)()
 
-    def _get_users(self, req: str, **param) -> Iterator[Union[User, BasicUser]]:
+    def _get_users(self, req: str, **param) -> Iterator[User | BasicUser]:
         return CollectionGetReq(self, req, Union[User, BasicUser])(**param)
 
     def _get_track(self, req: str) -> BasicTrack:
         return GetReq[BasicTrack](self, req, BasicTrack)()
 
-    def _get_track_list(self, req: str, **param) -> List[BasicTrack]:
+    def _get_track_list(self, req: str, **param) -> list[BasicTrack]:
         return ListGetReq[BasicTrack](self, req, BasicTrack)(**param)
 
     def _get_tracks(self, req: str, **param) -> Iterator[BasicTrack]:
@@ -233,19 +234,19 @@ class BaseSound:
             return ListGetReq[int](self, req, int)(**param)
         return ['Not Logged in']
 
-    def _get_conversations(self, req: str, **param) -> Union[Iterator[Conversation], List[str]]:
+    def _get_conversations(self, req: str, **param) -> Iterator[Conversation] | list[str]:
         if self.is_logged_in():
             path = f'/users/{self.my_account_id}/conversations{req}'
             return CollectionGetReq[Conversation](self, path, Conversation)(**param)
         return ['Not Logged in']
 
-    def _get_conversation_messages(self, req: str, **param) -> Union[Iterator[Message], List[str]]:
+    def _get_conversation_messages(self, req: str, **param) -> Iterator[Message] | list[str]:
         if self.is_logged_in():
             path = f'/users/{self.my_account_id}/conversations{req}'
             return CollectionGetReq[Message](self, path, Message)(**param)
         return ['Not Logged in']
 
-    def _get_web_profile_list(self, req: str) -> List[WebProfile]:
+    def _get_web_profile_list(self, req: str) -> list[WebProfile]:
         return ListGetReq[WebProfile](self, req, WebProfile)()
 
     @update_cookies_after
@@ -272,7 +273,10 @@ class BaseSound:
             return False
 
         headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'User-Agent': (
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+            ),
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.5'
         }
@@ -330,7 +334,7 @@ class BaseSound:
         return False
 
     @staticmethod
-    def _client_id_candidates(homepage: str, hydrated_ids: List[str], headers: dict) -> Iterator[str]:
+    def _client_id_candidates(homepage: str, hydrated_ids: list[str], headers: dict) -> Iterator[str]:
         yield from hydrated_ids
         yield from CLIENT_ID_PATTERN.findall(homepage)
         for script_url in dict.fromkeys(reversed(ASSET_PATTERN.findall(homepage))):
@@ -345,10 +349,10 @@ class BaseSound:
         """Check the client ID independently of the signed-in account."""
         return self._validate_client_id(self.data.get('client_id'), self.data.get('app_version'))
 
-    def _validate_client_id(self, client_id: Optional[str], app_version: Optional[Union[str, int]]) -> bool:
+    def _validate_client_id(self, client_id: str | None, app_version: str | int | None) -> bool:
         return self._probe_client_id(client_id, app_version) is True
 
-    def _probe_client_id(self, client_id: Optional[str], app_version: Optional[Union[str, int]]) -> Optional[bool]:
+    def _probe_client_id(self, client_id: str | None, app_version: str | int | None) -> bool | None:
         """Return None when the anonymous check cannot establish a verdict."""
         if not client_id:
             return None

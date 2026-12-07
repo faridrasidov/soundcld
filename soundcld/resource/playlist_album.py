@@ -3,7 +3,6 @@ Album/Playlist Object
 """
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Tuple, Union
 
 from soundcld.resource.base import BaseItem
 from soundcld.resource.track import BasicTrack, MiniTrack, Track
@@ -16,11 +15,11 @@ class BaseAlbumPlaylist(BaseItem):
     Playlist/Album With Base Info
     """
     managed_by_feeds: bool
-    set_type: Optional[str]
+    set_type: str | None
     is_album: bool
-    published_at: Optional[datetime]
+    published_at: datetime | None
     track_count: int
-    tracks: Tuple[Union[Track, BasicTrack, MiniTrack], ...]
+    tracks: tuple[Track | BasicTrack | MiniTrack, ...]
 
 
 @dataclass
@@ -46,7 +45,7 @@ class AlbumPlaylistNoTracks(BaseItem):
     """
     managed_by_feeds: bool
     track_count: int
-    set_type: Optional[str]
+    set_type: str | None
     is_album: bool
-    published_at: Optional[datetime]
+    published_at: datetime | None
     user: BasicUser

@@ -1,4 +1,5 @@
 import pytest
+
 from soundcld import SoundCloud
 from soundcld.resource import BasicTrack
 

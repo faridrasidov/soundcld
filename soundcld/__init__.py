@@ -3,15 +3,14 @@ SoundCld Is Soundcloud-v2 api handler
 """
 import logging
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from threading import Lock
-from typing import List, Optional, Union
+from typing import Union
 from urllib.parse import quote
 from weakref import WeakValueDictionary
 
 from . import resource
 from .api_handler import BaseSound
-
 
 logger = logging.getLogger(__name__)
 _release_types = frozenset(('album', 'compilation', 'single', 'ep'))
@@ -28,7 +27,7 @@ def _playlist_lock(playlist_id: int):
         return lock
 
 
-def _playlist_track_ids(value: Union[int, List[int]]) -> List[int]:
+def _playlist_track_ids(value: int | list[int]) -> list[int]:
     if isinstance(value, (str, bytes, bytearray)):
         raise TypeError('Expected a track ID or an iterable of track IDs')
     ids = [value] if isinstance(value, int) else list(value)
@@ -250,7 +249,7 @@ class SoundCloud(BaseSound):
         link = f'/tracks/{track_id}'
         return self._get_track(link)
 
-    def get_tracks(self, track_ids: List[int]):
+    def get_tracks(self, track_ids: list[int]):
         """
         Get Multiple Tracks By Track IDs
         """
@@ -757,7 +756,7 @@ class SoundCloud(BaseSound):
     def create_playlist(
             self,
             playlist_name: str,
-            trak_id: Union[int, List[int]],
+            trak_id: int | list[int],
             is_public: bool = True
     ) -> bool:
         """
@@ -784,7 +783,7 @@ class SoundCloud(BaseSound):
     def add_track_to_playlist(
             self,
             playlist_id: int,
-            track_id: Union[int, List[int]]
+            track_id: int | list[int]
     ) -> bool:
         """
         Adds Track Or List Of Tracks To The Playlist by Me {Logged-In User}.
@@ -794,14 +793,14 @@ class SoundCloud(BaseSound):
     def remove_track_from_playlist(
             self,
             playlist_id: int,
-            track_id: Union[int, List[int]]
+            track_id: int | list[int]
     ) -> bool:
         """
         Remove one occurrence per requested ID without changing the order of other tracks.
         """
         return self._update_playlist_tracks(playlist_id, track_id, add=False)
 
-    def _get_playlist_for_update(self, playlist_id: int) -> Optional[resource.BasicAlbumPlaylist]:
+    def _get_playlist_for_update(self, playlist_id: int) -> resource.BasicAlbumPlaylist | None:
         playlist = self.get_playlist(playlist_id)
         if playlist is not None and (playlist.id != playlist_id or len(playlist.tracks) < playlist.track_count):
             logger.warning('Playlist update requires the requested playlist and its complete track list')
@@ -809,7 +808,7 @@ class SoundCloud(BaseSound):
         return playlist
 
     def _update_playlist_tracks(
-        self, playlist_id: int, track_id: Union[int, List[int]], *, add: bool
+        self, playlist_id: int, track_id: int | list[int], *, add: bool
     ) -> bool:
         if not self.is_logged_in():
             return False
@@ -898,7 +897,7 @@ class SoundCloud(BaseSound):
             ):
                 logger.warning('A release date is required for a SoundCloud release')
                 return False
-            payload['last_modified'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            payload['last_modified'] = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
             payload['tracks'] = [track.id for track in playlist.tracks]
             payload['_resource_id'] = playlist_id
             payload['_resource_type'] = 'playlist'

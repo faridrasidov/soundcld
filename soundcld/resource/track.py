@@ -3,7 +3,6 @@ Track Object
 """
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Tuple
 
 from soundcld.resource.base import BaseData, BaseItem
 from soundcld.resource.user import BasicUser, User
@@ -37,7 +36,7 @@ class Media(BaseData):
     """
     List Of Available Transcodings
     """
-    transcodings: Tuple[Transcoding, ...]
+    transcodings: tuple[Transcoding, ...]
 
 
 @dataclass
@@ -55,26 +54,26 @@ class BaseTrack(BaseItem):
     """
     Track With Base Information
     """
-    caption: Optional[str]
-    comment_count: Optional[int]
+    caption: str | None
+    comment_count: int | None
     commentable: bool
     downloadable: bool
-    download_count: Optional[int]
+    download_count: int | None
     full_duration: int
     has_downloads_left: bool
     media: Media
     monetization_model: str
-    playback_count: Optional[int]
+    playback_count: int | None
     policy: str
-    purchase_title: Optional[str]
-    purchase_url: Optional[str]
+    purchase_title: str | None
+    purchase_url: str | None
     state: str
-    station_permalink: Optional[str]
-    station_urn: Optional[str]
+    station_permalink: str | None
+    station_urn: str | None
     streamable: bool
     track_authorization: str
     urn: str
-    visuals: Optional[Visuals]
+    visuals: Visuals | None
     waveform_url: str
 
 
@@ -110,15 +109,15 @@ class CommentTrack(BaseData):
     """
     Track Comment With Partial User Info
     """
-    artwork_url: Optional[str]
-    caption: Optional[str]
+    artwork_url: str | None
+    caption: str | None
     id: int
     kind: str
     last_modified: datetime
     permalink: str
     permalink_url: str
     public: bool
-    secret_token: Optional[str]
+    secret_token: str | None
     sharing: str
     title: str
     uri: str
@@ -128,8 +127,8 @@ class CommentTrack(BaseData):
     duration: int
     display_date: datetime
     media: Media
-    station_urn: Optional[str]
-    station_permalink: Optional[str]
+    station_urn: str | None
+    station_permalink: str | None
     track_authorization: str
     monetization_model: str
     policy: str

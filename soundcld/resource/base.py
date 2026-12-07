@@ -3,7 +3,6 @@ Base Object For SoundCloud
 """
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime
-from typing import Optional
 
 import dateutil.parser
 from dacite import Config, from_dict
@@ -33,7 +32,7 @@ class BaseData:
         try:
             return getattr(self, item)
         except AttributeError:
-            raise KeyError(f"Key '{item}' not found.")
+            raise KeyError(f"Key '{item}' not found.") from None
 
     def __setitem__(self, item, value):
         """
@@ -75,27 +74,27 @@ class BaseItem(BaseData):
     """
     Base Item Is Common Datas
     """
-    artwork_url: Optional[str]
-    created_at: Optional[datetime]
-    description: Optional[str]
-    display_date: Optional[datetime]
+    artwork_url: str | None
+    created_at: datetime | None
+    description: str | None
+    display_date: datetime | None
     duration: int
-    embeddable_by: Optional[str]
-    genre: Optional[str]
+    embeddable_by: str | None
+    genre: str | None
     id: int
     kind: str
-    label_name: Optional[str]
-    last_modified: Optional[datetime]
-    licence: Optional[str]
-    likes_count: Optional[int]
+    label_name: str | None
+    last_modified: datetime | None
+    licence: str | None
+    likes_count: int | None
     permalink: str
     permalink_url: str
     public: bool
-    release_date: Optional[str]
-    reposts_count: Optional[int]
-    secret_token: Optional[str]
+    release_date: str | None
+    reposts_count: int | None
+    secret_token: str | None
     sharing: str
-    tag_list: Optional[str]
-    title: Optional[str]
+    tag_list: str | None
+    title: str | None
     uri: str
     user_id: int

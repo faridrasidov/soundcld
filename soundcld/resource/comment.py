@@ -3,7 +3,6 @@ Comment Object
 """
 import datetime
 from dataclasses import dataclass
-from typing import Optional
 
 from soundcld.resource.base import BaseData
 from soundcld.resource.track import CommentTrack
@@ -26,7 +25,7 @@ class BasicComment(BaseData):
     kind: str
     id: int
     body: str
-    created_at: Optional[datetime.datetime]
+    created_at: datetime.datetime | None
     timestamp: int
     track_id: int
     user_id: int

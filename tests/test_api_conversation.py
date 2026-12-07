@@ -1,9 +1,7 @@
 import pytest
+
 from soundcld import SoundCloud
-from soundcld.resource import (
-    Conversation,
-    Message
-)
+from soundcld.resource import Conversation, Message
 
 pytestmark = pytest.mark.live
 

@@ -2,7 +2,6 @@
 WebProfile Object
 """
 from dataclasses import dataclass
-from typing import Optional
 
 from soundcld.resource.base import BaseData
 
@@ -15,4 +14,4 @@ class WebProfile(BaseData):
     url: str
     network: str
     title: str
-    username: Optional[str]
+    username: str | None

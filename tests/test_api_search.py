@@ -1,10 +1,7 @@
 import pytest
+
 from soundcld import SoundCloud
-from soundcld.resource import (
-    AlbumPlaylist, BasicAlbumPlaylist,
-    Track, BasicTrack,
-    User, BasicUser
-)
+from soundcld.resource import AlbumPlaylist, BasicAlbumPlaylist, BasicTrack, BasicUser, Track, User
 
 pytestmark = pytest.mark.live
 

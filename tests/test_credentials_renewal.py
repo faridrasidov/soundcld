@@ -7,7 +7,6 @@ import pytest
 from soundcld import SoundCloud
 from soundcld.resource import BasicTrack
 
-
 HOMEPAGE = (
     '<script>window.__sc_version = "200";</script>'
     '<script>window.__sc_hydration = '

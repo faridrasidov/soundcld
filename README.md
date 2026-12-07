@@ -127,6 +127,12 @@ python -m pip install ".[dev]"
 python -m pytest
 ```
 
+Lint with Ruff. Its configuration is in `pyproject.toml`.
+
+```shell
+python -m ruff check .
+```
+
 To run the SoundCloud integration suite explicitly, use `python -m pytest -m live`.
 The live suite covers reads. For authenticated checks, set `SOUNDCLD_CONFIG_DIR` to an isolated test-account directory. Use a disposable private playlist for manual write checks.
 

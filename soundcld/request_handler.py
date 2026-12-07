@@ -4,10 +4,11 @@ Request Handler Of SoundCld
 import logging
 import re
 import urllib.parse
+from collections.abc import Iterator
 from dataclasses import dataclass
 from http.cookies import CookieError, SimpleCookie
 from itertools import islice
-from typing import ClassVar, Generic, Iterator, List, Optional, TypeVar, Union, get_args, get_origin
+from typing import ClassVar, Generic, TypeVar, Union, get_args, get_origin
 
 import requests
 from dacite import DaciteError
@@ -21,12 +22,18 @@ from soundcld.errors import (
     SoundCloudTransportError,
 )
 from soundcld.resource import (
-    PlaylistLike, TrackLike,
-    AlbumPlaylist, BasicAlbumPlaylist,
-    PlaylistStreamItem, PlaylistStreamRepostItem,
-    TrackStreamItem, TrackStreamRepostItem,
-    Track, BasicTrack,
-    User, BasicUser
+    AlbumPlaylist,
+    BasicAlbumPlaylist,
+    BasicTrack,
+    BasicUser,
+    PlaylistLike,
+    PlaylistStreamItem,
+    PlaylistStreamRepostItem,
+    Track,
+    TrackLike,
+    TrackStreamItem,
+    TrackStreamRepostItem,
+    User,
 )
 
 T = TypeVar('T')
@@ -275,7 +282,7 @@ class GetReq(BaseReq, Generic[T]):
         except SoundCloudReadError as error:
             self._report_read_error(error)
 
-    def __call__(self, **kwargs) -> Optional[T]:
+    def __call__(self, **kwargs) -> T | None:
         self._call_params(**kwargs)
         try:
             data, _ = self._load_href(self._with_query(self.resource_url, self.params))
@@ -292,7 +299,7 @@ class ListGetReq(GetReq, Generic[T]):
     Returns List Of Return Type Data.
     """
 
-    def __call__(self, **kwargs) -> List[T]:
+    def __call__(self, **kwargs) -> list[T]:
         self._call_params(**kwargs)
         is_id_list = self.return_type is int
         items = self._iter_items(follow_pages=is_id_list, singleton=True)

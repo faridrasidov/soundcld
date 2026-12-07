@@ -3,7 +3,6 @@ User Object
 """
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Tuple
 
 from soundcld.resource.base import BaseData
 from soundcld.resource.visual import Visuals
@@ -40,25 +39,25 @@ class BasicUser(BaseData):
     """
     User With Partial Information
     """
-    avatar_url: Optional[str]
-    first_name: Optional[str]
-    followers_count: Optional[int]
-    full_name: Optional[str]
+    avatar_url: str | None
+    first_name: str | None
+    followers_count: int | None
+    full_name: str | None
     id: int
     kind: str
-    last_modified: Optional[datetime]
-    last_name: Optional[str]
+    last_modified: datetime | None
+    last_name: str | None
     permalink: str
     permalink_url: str
     uri: str
     urn: str
-    username: Optional[str]
+    username: str | None
     verified: bool
-    city: Optional[str]
-    country_code: Optional[str]
+    city: str | None
+    country_code: str | None
     badges: Badges
-    station_urn: Optional[str]
-    station_permalink: Optional[str]
+    station_urn: str | None
+    station_permalink: str | None
 
 
 @dataclass
@@ -66,19 +65,19 @@ class User(BasicUser):
     """
     User With Full Information
     """
-    comments_count: Optional[int]
-    created_at: Optional[datetime]
-    creator_subscriptions: Tuple[CreatorSubscription, ...]
+    comments_count: int | None
+    created_at: datetime | None
+    creator_subscriptions: tuple[CreatorSubscription, ...]
     creator_subscription: CreatorSubscription
-    description: Optional[str]
+    description: str | None
     followings_count: int
     groups_count: int
-    likes_count: Optional[int]
-    playlist_likes_count: Optional[int]
+    likes_count: int | None
+    playlist_likes_count: int | None
     playlist_count: int
-    reposts_count: Optional[int]
+    reposts_count: int | None
     track_count: int
-    visuals: Optional[Visuals]
+    visuals: Visuals | None
 
 
 @dataclass

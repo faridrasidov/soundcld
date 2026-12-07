@@ -1,4 +1,4 @@
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 setup(
     name='soundcld',
@@ -16,7 +16,8 @@ setup(
     ],
     extras_require={
         'dev': [
-            'pytest'
+            'pytest',
+            'ruff',
         ],
     },
     classifiers=[

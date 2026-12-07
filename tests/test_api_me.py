@@ -1,10 +1,13 @@
 import pytest
+
 from soundcld import SoundCloud
 from soundcld.resource import (
-    PlaylistStreamItem, TrackStreamItem,
-    PlaylistStreamRepostItem, TrackStreamRepostItem,
     BasicTrack,
-    User
+    PlaylistStreamItem,
+    PlaylistStreamRepostItem,
+    TrackStreamItem,
+    TrackStreamRepostItem,
+    User,
 )
 
 pytestmark = pytest.mark.live
